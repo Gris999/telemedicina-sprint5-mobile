@@ -431,6 +431,8 @@ class _SalaEsperaState extends State<SalaEsperaVirtualScreen> {
           _Resultado(_Tono.info, 'Está en la sala de espera',
               'Su equipo funciona bien. Espere aquí: esta pantalla cambiará sola cuando el médico le haga pasar.\n\nTiempo esperando: ${espera.inMinutes} min ${espera.inSeconds % 60} s',
               extra: const LinearProgressIndicator()),
+          if (espera.inMinutes >= 15) const _Resultado(_Tono.alerta, 'El médico se está demorando',
+              'Puede seguir esperando aquí. Si pasan más de 30 minutos, llame a recepción del hospital para confirmar su cita.'),
           Padding(padding: const EdgeInsets.only(top: 16), child: OutlinedButton.icon(onPressed: _salir, icon: const Icon(Icons.logout), label: const Text('Salir de la sala'))),
         ] else if (!_probando) ...[
           _Resultado(_Tono.error, necesitaFirma ? 'Falta firmar el consentimiento' : 'No pudo entrar a la sala',
@@ -860,15 +862,26 @@ class _TosState extends State<TosScreen> {
           'Acerque el teléfono a unos 20 cm de su boca, en un lugar sin ruido, y tosa fuerte 2 o 3 veces mientras el círculo está en rojo.');
     }
     if (r['clase'] == 'NO_CONCLUYENTE') {
+      final s2 = r['salud'];
       return _Resultado(_Tono.alerta, 'No concluyente',
-          'Escuchamos ${r['episodios']} ${r['episodios'] == 1 ? 'tos' : 'toses'}, pero la IA no está segura de si es seca o con flema. '
+          '${s2 == 'SANA' ? 'Su tos suena como la de una persona sana, pero ' : s2 == 'CON_SIGNOS' ? 'Su tos tiene rasgos de infección respiratoria, pero ' : ''}'
+          'Escuchamos ${r['episodios']} ${r['episodios'] == 1 ? 'tos' : 'toses'} y la IA no está segura de si es seca o con flema. '
           'Esto pasa con ruido de fondo o toses suaves. Intente de nuevo en un lugar silencioso, tosiendo fuerte a 20 cm del teléfono.\n\n'
           'Esta herramienta solo orienta; no puede decir si usted está sano o enfermo.');
     }
     final (titulo, texto) = _explicacionTos[r['clase']] ?? ('Tos ${r['clase']}', '');
     final pct = (((r['confianza'] as num?) ?? 0) * 100).round();
     final seguridad = pct >= 80 ? 'alta' : pct >= 60 ? 'media' : 'baja';
-    return _Resultado(_Tono.info, titulo, texto, extra: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    final salud = r['salud']?.toString();
+    final pctS = (((r['confianza_salud'] as num?) ?? 0) * 100).round();
+    final lineaSalud = switch (salud) {
+      'SANA' => '• Suena como la tos de una persona sana ($pctS %).',
+      'CON_SIGNOS' => '• Tiene rasgos de tos por infección respiratoria ($pctS %). Su médico revisará el resultado.',
+      'NO_CONCLUYENTE' => '• No pudimos saber si suena a tos sana o con infección.',
+      _ => null,
+    };
+    return _Resultado(salud == 'CON_SIGNOS' ? _Tono.alerta : _Tono.info, titulo, texto, extra: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (lineaSalud != null) Text(lineaSalud, style: const TextStyle(height: 1.5, fontWeight: FontWeight.w600)),
       Text('• Escuchamos ${r['episodios']} ${r['episodios'] == 1 ? 'tos' : 'toses'} en la grabación.', style: const TextStyle(height: 1.5)),
       Text('• Seguridad de la IA: $seguridad ($pct %).', style: const TextStyle(height: 1.5)),
       const Text('• Su médico puede ver este resultado en su historial.', style: TextStyle(height: 1.5)),
@@ -884,7 +897,7 @@ class _TosState extends State<TosScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Análisis de tos')),
       body: _cuerpo([
-        const _Cabecera(Icons.graphic_eq, 'Análisis de la tos', 'Grabe su tos y la inteligencia artificial le dirá si es seca o con flema, como orientación para su médico.'),
+        const _Cabecera(Icons.graphic_eq, 'Análisis de la tos', 'Grabe su tos: la IA le dice si es seca o con flema y si suena a tos sana o con signos de infección. Su médico ve la evolución.'),
         _Tarjeta(child: Column(children: [
           if (_fase == _FaseTos.inicio || _fase == _FaseTos.listo) ...[
             _paso(1, 'Busque un lugar sin ruido', false),
@@ -907,7 +920,7 @@ class _TosState extends State<TosScreen> {
         if (_fase == _FaseTos.listo) _resultado(),
         _Tarjeta(titulo: 'Mis grabaciones anteriores', icono: Icons.history, child: Column(children: [
           for (final h in _hist) _filaHistorial(Icons.graphic_eq, _explicacionTos[h['clase']]?.$1 ?? '${h['clase']}', fechaCorta(h['creado_en']),
-              null, detalle: '${h['episodios']} ${h['episodios'] == 1 ? 'tos' : 'toses'} · seguridad ${(((h['confianza'] as num?) ?? 0) * 100).round()} %'),
+              null, detalle: '${h['salud'] == 'SANA' ? 'Suena sana · ' : h['salud'] == 'CON_SIGNOS' ? 'Con signos respiratorios · ' : ''}${h['episodios']} ${h['episodios'] == 1 ? 'tos' : 'toses'} · seguridad ${(((h['confianza'] as num?) ?? 0) * 100).round()} %'),
           if (_hist.isEmpty) _vacio('Aún no grabó su tos.'),
         ])),
       ]),
