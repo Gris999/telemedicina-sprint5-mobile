@@ -776,6 +776,7 @@ enum _FaseTos { inicio, preparando, grabando, analizando, listo }
 
 const _explicacionTos = {
   'SECA': ('Tos seca', 'Es una tos sin flema, que suele sentirse como picazón o irritación en la garganta. Es común en alergias, al inicio de un resfrío o por irritación.'),
+  'NO_CONCLUYENTE': ('No concluyente', ''),
   'PRODUCTIVA': ('Tos con flema', 'Es una tos que mueve o expulsa mucosidad (flema). Es común en resfríos avanzados, bronquitis u otras infecciones respiratorias.'),
 };
 
@@ -857,6 +858,12 @@ class _TosState extends State<TosScreen> {
     if (r['clase'] == 'SIN_TOS') {
       return const _Resultado(_Tono.alerta, 'No escuchamos tos',
           'Acerque el teléfono a unos 20 cm de su boca, en un lugar sin ruido, y tosa fuerte 2 o 3 veces mientras el círculo está en rojo.');
+    }
+    if (r['clase'] == 'NO_CONCLUYENTE') {
+      return _Resultado(_Tono.alerta, 'No concluyente',
+          'Escuchamos ${r['episodios']} ${r['episodios'] == 1 ? 'tos' : 'toses'}, pero la IA no está segura de si es seca o con flema. '
+          'Esto pasa con ruido de fondo o toses suaves. Intente de nuevo en un lugar silencioso, tosiendo fuerte a 20 cm del teléfono.\n\n'
+          'Esta herramienta solo orienta; no puede decir si usted está sano o enfermo.');
     }
     final (titulo, texto) = _explicacionTos[r['clase']] ?? ('Tos ${r['clase']}', '');
     final pct = (((r['confianza'] as num?) ?? 0) * 100).round();
