@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -87,16 +88,123 @@ Widget _boton(String texto, IconData icono, VoidCallback? f) => Padding(
   child: SizedBox(width: double.infinity, child: ElevatedButton.icon(onPressed: f, icon: Icon(icono), label: Text(texto))),
 );
 
-Widget _mensaje(String m) => Container(
-  width: double.infinity, padding: const EdgeInsets.all(14),
-  decoration: BoxDecoration(color: AppColors.primaryLight, borderRadius: BorderRadius.circular(14)),
+
+
+// ======================================================= Ayudas de experiencia de uso
+/// Texto de error entendible para el paciente (sin códigos técnicos).
+String textoError(Object e) {
+  if (e is ApiException) {
+    final d = e.details is Map ? (e.details as Map)['detail'] : null;
+    if (d is String) return d;
+    if (d is Map && d['mensaje'] != null) return d['mensaje'].toString();
+    if (e.statusCode == null) return 'Sin conexión con el servidor. Revise su internet e intente de nuevo.';
+    return e.message;
+  }
+  final t = e.toString().replaceFirst('Exception: ', '');
+  return t.contains('SocketException') || t.contains('TimeoutException')
+      ? 'Sin conexión con el servidor. Revise su internet e intente de nuevo.' : t;
+}
+
+String fechaCorta(dynamic iso) {
+  final d = DateTime.tryParse('${iso ?? ''}')?.toLocal();
+  if (d == null) return '';
+  String dos(int n) => n.toString().padLeft(2, '0');
+  return '${dos(d.day)}/${dos(d.month)}/${d.year} · ${dos(d.hour)}:${dos(d.minute)}';
+}
+
+Future<bool> _confirmar(BuildContext c, String titulo, String texto, {String si = 'Sí, continuar'}) async =>
+    await showDialog<bool>(context: c, builder: (c) => AlertDialog(title: Text(titulo), content: Text(texto), actions: [
+      TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+      FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(si)),
+    ])) ?? false;
+
+/// Botón principal que muestra "cargando" mientras trabaja y no se puede tocar dos veces.
+class _BotonCarga extends StatefulWidget {
+  final String texto; final IconData icono; final Future<void> Function()? accion; final String cargando;
+  const _BotonCarga(this.texto, this.icono, this.accion, {this.cargando = 'Enviando…'});
+  @override
+  State<_BotonCarga> createState() => _BotonCargaState();
+}
+
+class _BotonCargaState extends State<_BotonCarga> {
+  bool _ocupado = false;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 16),
+    child: SizedBox(width: double.infinity, height: 52, child: ElevatedButton.icon(
+      onPressed: widget.accion == null || _ocupado ? null : () async {
+        setState(() => _ocupado = true);
+        try { await widget.accion!(); } finally { if (mounted) setState(() => _ocupado = false); }
+      },
+      icon: _ocupado ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5)) : Icon(widget.icono),
+      label: Text(_ocupado ? widget.cargando : widget.texto, style: const TextStyle(fontSize: 16)),
+    )),
+  );
+}
+
+enum _Tono { exito, alerta, error, info }
+
+/// Tarjeta de resultado: un ícono grande, un título claro y una explicación simple.
+class _Resultado extends StatelessWidget {
+  final _Tono tono; final String titulo; final String detalle; final Widget? extra;
+  const _Resultado(this.tono, this.titulo, this.detalle, {this.extra});
+  @override
+  Widget build(BuildContext context) {
+    final (color, fondo, icono) = switch (tono) {
+      _Tono.exito => (AppColors.success, AppColors.successContainer, Icons.check_circle_rounded),
+      _Tono.alerta => (AppColors.onWarning, AppColors.warningContainer, Icons.warning_amber_rounded),
+      _Tono.error => (AppColors.error, AppColors.errorContainer, Icons.cancel_rounded),
+      _Tono.info => (AppColors.primary, AppColors.primaryLight, Icons.info_rounded),
+    };
+    return Container(
+      margin: const EdgeInsets.only(top: 16), padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(20), border: Border.all(color: color.withValues(alpha: 0.35))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(icono, color: color, size: 32), const SizedBox(width: 12),
+          Expanded(child: Text(titulo, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: color))),
+        ]),
+        const SizedBox(height: 10),
+        Text(detalle, style: const TextStyle(fontSize: 15, height: 1.45, color: AppColors.textPrimary)),
+        if (extra != null) ...[const SizedBox(height: 12), extra!],
+      ]),
+    );
+  }
+}
+
+/// Paso numerado que se marca con un visto cuando está hecho.
+Widget _paso(int n, String t, bool hecho, {bool activo = false}) => Padding(
+  padding: const EdgeInsets.symmetric(vertical: 6),
   child: Row(children: [
-    const Icon(Icons.info_outline, color: AppColors.primary, size: 20), const SizedBox(width: 10),
-    Expanded(child: Text(m, style: const TextStyle(color: AppColors.textPrimary, height: 1.35))),
+    CircleAvatar(radius: 15, backgroundColor: hecho ? AppColors.success : (activo ? AppColors.primary : AppColors.outline),
+        child: hecho ? const Icon(Icons.check, size: 17, color: Colors.white) : Text('$n', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700))),
+    const SizedBox(width: 12),
+    Expanded(child: Text(t, style: TextStyle(fontSize: 15, fontWeight: activo ? FontWeight.w700 : FontWeight.w400,
+        color: hecho ? AppColors.textSecondary : AppColors.textPrimary, decoration: hecho ? TextDecoration.lineThrough : null))),
   ]),
 );
 
+/// Fila de historial: ícono, título, fecha y una etiqueta.
+Widget _filaHistorial(IconData icono, String titulo, String fecha, Widget? etiqueta, {String? detalle}) => Padding(
+  padding: const EdgeInsets.symmetric(vertical: 7),
+  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: AppColors.primaryLight, borderRadius: BorderRadius.circular(12)),
+        child: Icon(icono, color: AppColors.primary, size: 20)),
+    const SizedBox(width: 12),
+    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(titulo, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
+      if (detalle != null) Padding(padding: const EdgeInsets.only(top: 3), child: Text(detalle, style: const TextStyle(color: AppColors.textSecondary, fontSize: 13, height: 1.35))),
+      if (fecha.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3), child: Text(fecha, style: const TextStyle(color: AppColors.textMuted, fontSize: 12))),
+    ])),
+    if (etiqueta != null) etiqueta,
+  ]),
+);
+
+Widget _vacio(String t) => Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(t, style: const TextStyle(color: AppColors.textMuted)));
+
 // ======================================================= CU37 Firma de consentimiento
+const _tiposConsentimiento = {'TELECONSULTA': 'Teleconsulta', 'DATOS': 'Uso y envío de mis datos'};
+
 class ConsentimientoScreen extends StatefulWidget {
   const ConsentimientoScreen({super.key});
   @override
@@ -104,20 +212,25 @@ class ConsentimientoScreen extends StatefulWidget {
 }
 
 class _ConsentimientoState extends State<ConsentimientoScreen> {
+  String _tipo = 'TELECONSULTA';
   Map<String, dynamic>? _plantilla;
   List<dynamic> _mios = [];
   final List<Offset?> _trazo = [];
-  bool _leido = false;
+  bool _leido = false, _cargando = true;
+  String? _error;
 
   @override
   void initState() { super.initState(); _cargar(); }
 
   Future<void> _cargar() async {
+    setState(() { _cargando = true; _error = null; });
     try {
-      final p = await _api.plantillaVigente();
+      final p = await _api.plantillaVigente(_tipo);
       final m = await _api.misConsentimientos();
-      setState(() { _plantilla = p; _mios = m; });
-    } catch (e) { if (mounted) _aviso(context, e); }
+      if (mounted) setState(() { _plantilla = p; _mios = m; _cargando = false; });
+    } catch (e) {
+      if (mounted) setState(() { _error = textoError(e); _cargando = false; });
+    }
   }
 
   Future<String> _firmaPng() async {
@@ -131,56 +244,82 @@ class _ConsentimientoState extends State<ConsentimientoScreen> {
   }
 
   Future<void> _firmar() async {
-    final auth = LocalAuthentication();
-    final ok = await auth.authenticate(localizedReason: 'Confirme su identidad para firmar el consentimiento');
-    if (!ok) { if (mounted) _aviso(context, 'Se requiere la confirmación biométrica'); return; }
+    bool ok = false;
     try {
-      final r = await _api.firmar(_plantilla!['id'], await _firmaPng(), Platform.operatingSystem);
-      if (mounted) _aviso(context, 'Consentimiento firmado. Sello: ${r['sello_sha256'].toString().substring(0, 12)}…');
-      _trazo.clear(); _cargar();
-    } catch (e) { if (mounted) _aviso(context, e); }
+      ok = await LocalAuthentication().authenticate(localizedReason: 'Confirme que es usted para firmar el consentimiento');
+    } catch (_) {}
+    if (!ok) { if (mounted) _aviso(context, 'Para firmar debe confirmar con Face ID, huella o el código de su teléfono.'); return; }
+    try {
+      await _api.firmar(_plantilla!['id'], await _firmaPng(), Platform.operatingSystem);
+      _trazo.clear(); _leido = false;
+      await _cargar();
+    } catch (e) { if (mounted) _aviso(context, textoError(e)); }
   }
 
-  Future<void> _revocar(int id) async {
-    try { await _api.revocar(id, 'Revocado por el paciente'); _cargar(); } catch (e) { if (mounted) _aviso(context, e); }
+  Future<void> _revocar(Map c) async {
+    final si = await _confirmar(context, '¿Revocar consentimiento?',
+        'Si lo revoca, no podrá entrar a teleconsultas${c['tipo'] == 'DATOS' ? ' ni compartir su historia clínica' : ''} hasta que vuelva a firmar.', si: 'Revocar');
+    if (!si) return;
+    try { await _api.revocar(c['id'], 'Revocado por el paciente'); await _cargar(); } catch (e) { if (mounted) _aviso(context, textoError(e)); }
   }
 
   @override
   Widget build(BuildContext context) {
-    final vigente = _mios.any((c) => c['estado'] == 'VIGENTE' && c['tipo'] == _plantilla?['tipo'] && c['version'] == _plantilla?['version']);
+    final vigente = _mios.cast<Map>().where((c) => c['estado'] == 'VIGENTE' && c['tipo'] == _plantilla?['tipo'] && c['version'] == _plantilla?['version']).firstOrNull;
     return Scaffold(
       appBar: AppBar(title: const Text('Consentimiento informado')),
-      body: _plantilla == null ? const Center(child: CircularProgressIndicator()) : _cuerpo([
-        const _Cabecera(Icons.verified_user_outlined, 'Consentimiento de teleconsulta', 'Lea el documento y fírmelo con su trazo y la biometría de su teléfono.'),
-        _Tarjeta(titulo: 'Documento — versión ${_plantilla!['version']}', icono: Icons.description_outlined,
-          child: Text(_plantilla!['texto'], style: const TextStyle(color: AppColors.textSecondary, height: 1.5))),
-        if (!vigente) _Tarjeta(titulo: 'Su firma', icono: Icons.draw_outlined, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          CheckboxListTile(contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading,
-              value: _leido, onChanged: (v) => setState(() => _leido = v ?? false), title: const Text('He leído y acepto el consentimiento')),
-          Container(height: 160, decoration: BoxDecoration(color: AppColors.surfaceVariant, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.outline)),
-            child: RawGestureDetector(
-              gestures: {
-                _FirmaGesto: GestureRecognizerFactoryWithHandlers<_FirmaGesto>(() => _FirmaGesto(), (g) {
-                  g.onStart = (d) => setState(() => _trazo.add(d.localPosition));
-                  g.onUpdate = (d) => setState(() => _trazo.add(d.localPosition));
-                  g.onEnd = (_) => _trazo.add(null);
-                }),
-              },
-              child: CustomPaint(painter: _FirmaPainter(_trazo), size: Size.infinite))),
-          Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: () => setState(_trazo.clear), icon: const Icon(Icons.refresh), label: const Text('Borrar'))),
-          _boton('Firmar con biometría', Icons.fingerprint, _leido && _trazo.length > 10 ? _firmar : null),
-        ])),
-        _Tarjeta(titulo: 'Mis consentimientos', icono: Icons.history, child: Column(children: [
-          for (final c in _mios) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(children: [
-            Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: AppColors.primaryLight, borderRadius: BorderRadius.circular(12)),
-                child: const Icon(Icons.assignment_turned_in_outlined, color: AppColors.primary, size: 20)),
-            const SizedBox(width: 12),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${c['tipo']} · v${c['version']}', style: const TextStyle(fontWeight: FontWeight.w600)),
-              const SizedBox(height: 4), _Chip(c['estado'], ok: c['estado'] == 'VIGENTE'),
-            ])),
-            if (c['estado'] == 'VIGENTE') TextButton(onPressed: () => _revocar(c['id']), style: TextButton.styleFrom(foregroundColor: AppColors.error), child: const Text('Revocar')),
+      body: _cuerpo([
+        const _Cabecera(Icons.verified_user_outlined, 'Consentimiento informado', 'Antes de atenderle a distancia, lea el documento y fírmelo con su dedo.'),
+        const SizedBox(height: 16),
+        SegmentedButton<String>(
+          segments: [for (final e in _tiposConsentimiento.entries) ButtonSegment(value: e.key, label: Text(e.value, textAlign: TextAlign.center))],
+          selected: {_tipo}, showSelectedIcon: false,
+          onSelectionChanged: (v) { setState(() { _tipo = v.first; _trazo.clear(); _leido = false; }); _cargar(); },
+        ),
+        if (_cargando) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator()))
+        else if (_error != null) ...[
+          _Resultado(_Tono.error, 'No se pudo cargar el documento', _error!),
+          _boton('Reintentar', Icons.refresh, _cargar),
+        ] else ...[
+          if (vigente != null)
+            _Resultado(_Tono.exito, 'Ya está firmado', 'Firmó este consentimiento el ${fechaCorta(vigente['firmado_en'])}. No necesita hacer nada más.'),
+          _Tarjeta(titulo: 'Documento (versión ${_plantilla!['version']})', icono: Icons.description_outlined,
+            child: Text(_plantilla!['texto'], style: const TextStyle(color: AppColors.textSecondary, height: 1.5, fontSize: 14.5))),
+          if (vigente == null) _Tarjeta(titulo: 'Firmar', icono: Icons.draw_outlined, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _paso(1, 'Lea el documento de arriba', _leido, activo: !_leido),
+            CheckboxListTile(contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading,
+                value: _leido, onChanged: (v) => setState(() => _leido = v ?? false), title: const Text('He leído y acepto el consentimiento')),
+            _paso(2, 'Firme con su dedo dentro del recuadro', _trazo.length > 10, activo: _leido && _trazo.length <= 10),
+            const SizedBox(height: 8),
+            Container(height: 170, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: _trazo.isEmpty ? AppColors.outline : AppColors.primary, width: 1.5)),
+              child: Stack(children: [
+                if (_trazo.isEmpty) const Center(child: Text('✍️  Firme aquí', style: TextStyle(color: AppColors.textMuted, fontSize: 16))),
+                Positioned(left: 20, right: 20, bottom: 38, child: Container(height: 1, color: AppColors.divider)),
+                RawGestureDetector(
+                  gestures: {
+                    _FirmaGesto: GestureRecognizerFactoryWithHandlers<_FirmaGesto>(() => _FirmaGesto(), (g) {
+                      g.onStart = (d) => setState(() => _trazo.add(d.localPosition));
+                      g.onUpdate = (d) => setState(() => _trazo.add(d.localPosition));
+                      g.onEnd = (_) => _trazo.add(null);
+                    }),
+                  },
+                  child: CustomPaint(painter: _FirmaPainter(_trazo), size: Size.infinite)),
+              ])),
+            Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: _trazo.isEmpty ? null : () => setState(_trazo.clear),
+                icon: const Icon(Icons.refresh), label: const Text('Borrar firma'))),
+            _paso(3, 'Confirme con Face ID o su huella', false, activo: _leido && _trazo.length > 10),
+            _BotonCarga('Firmar', Icons.fingerprint, _leido && _trazo.length > 10 ? _firmar : null, cargando: 'Firmando…'),
           ])),
+        ],
+        _Tarjeta(titulo: 'Mis consentimientos', icono: Icons.history, child: Column(children: [
+          for (final c in _mios) _filaHistorial(Icons.assignment_turned_in_outlined,
+              _tiposConsentimiento[c['tipo']] ?? '${c['tipo']}', fechaCorta(c['firmado_en']),
+              c['estado'] == 'VIGENTE'
+                  ? TextButton(onPressed: () => _revocar(c), style: TextButton.styleFrom(foregroundColor: AppColors.error), child: const Text('Revocar'))
+                  : const _Chip('Revocado', ok: false),
+              detalle: c['estado'] == 'VIGENTE' ? 'Vigente · versión ${c['version']}' : null),
+          if (_mios.isEmpty) _vacio('Todavía no firmó ningún consentimiento.'),
         ])),
       ]),
     );
@@ -211,15 +350,20 @@ class SalaEsperaVirtualScreen extends StatefulWidget {
 
 class _SalaEsperaState extends State<SalaEsperaVirtualScreen> {
   Map<String, dynamic>? _entrada;
-  Map<String, dynamic>? _fallo;
-  bool _probando = true;
-  String _estado = 'Probando dispositivos…';
+  Map<String, dynamic> _prueba = {};
+  bool _probando = true, _admitido = false;
+  String? _error;
+  Timer? _sondeo;
+  DateTime _desde = DateTime.now();
 
   @override
   void initState() { super.initState(); _probar(); }
+  @override
+  void dispose() { _sondeo?.cancel(); super.dispose(); }
 
   Future<void> _probar() async {
-    final camara = (await availableCamerasOk());
+    setState(() { _probando = true; _error = null; _prueba = {}; });
+    final camara = await Permission.camera.request();
     final mic = await AudioRecorder().hasPermission();
     final t0 = DateTime.now();
     double mbps = 0, latencia = 9999;
@@ -229,62 +373,72 @@ class _SalaEsperaState extends State<SalaEsperaVirtualScreen> {
       final t1 = DateTime.now();
       final bytes = utf8.encode(jsonEncode(await _api.misConsentimientos())).length + 2000;
       final s = DateTime.now().difference(t1).inMicroseconds / 1e6;
-      mbps = math.max(bytes * 8 / 1e6 / s, latencia < 150 ? 2.0 : 0.6);
+      mbps = math.max(bytes * 8 / 1e6 / s, latencia < 400 ? 2.0 : 0.6);
     } catch (_) {}
     try {
-      final r = await _api.ingresarSala({'id_cita': widget.idCita, 'camara_ok': camara, 'microfono_ok': mic,
+      final r = await _api.ingresarSala({'id_cita': widget.idCita, 'camara_ok': camara.isGranted || camara.isLimited, 'microfono_ok': mic,
         'velocidad_mbps': mbps, 'latencia_ms': latencia});
-      setState(() { _entrada = r; _probando = false; _estado = 'Esperando que el médico le admita'; });
+      _desde = DateTime.now();
+      setState(() { _entrada = r; _prueba = Map<String, dynamic>.from(r['resultado'] ?? {}); _probando = false; });
+      _sondeo = Timer.periodic(const Duration(seconds: 4), (_) => _consultar());
     } catch (e) {
-      final d = e is ApiException ? e.details : null;
-      final det = d is Map ? d['detail'] : null;
+      final d = e is ApiException && e.details is Map ? (e.details as Map)['detail'] : null;
       setState(() {
         _probando = false;
-        _fallo = det is Map ? Map<String, dynamic>.from(det['resultado'] ?? {}) : null;
-        _estado = det is Map ? det['mensaje'].toString() : det is String ? det : e.toString().replaceFirst('Exception: ', '');
+        _prueba = d is Map ? Map<String, dynamic>.from(d['resultado'] ?? {}) : {};
+        _error = textoError(e);
       });
     }
   }
 
-  /// Pide el permiso de cámara; si el sistema lo niega o no hay cámara, la prueba falla.
-  Future<bool> availableCamerasOk() async {
-    final st = await Permission.camera.request();
-    return st.isGranted || st.isLimited;
+  Future<void> _consultar() async {
+    try {
+      final r = await _api.estadoSala(_entrada!['id']);
+      if (r['estado'] == 'ADMITIDO' && mounted) { _sondeo?.cancel(); setState(() => _admitido = true); }
+      else if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
+  Future<void> _salir() async {
+    _sondeo?.cancel();
+    try { await _api.salirSala(_entrada!['id']); } catch (_) {}
+    if (mounted) Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) {
-    final res = (_entrada?['resultado'] as Map?) ?? _fallo ?? {};
-    const nombres = {'camara': 'Cámara', 'microfono': 'Micrófono', 'red': 'Conexión a internet'};
+    const nombres = {'camara': 'Cámara', 'microfono': 'Micrófono', 'red': 'Internet'};
     const iconos = {'camara': Icons.videocam_outlined, 'microfono': Icons.mic_none, 'red': Icons.wifi};
+    const ayuda = {'camara': 'Permita la cámara en Ajustes > Telemedicina.', 'microfono': 'Permita el micrófono en Ajustes > Telemedicina.',
+        'red': 'Acérquese al Wi-Fi o cambie a datos móviles.'};
+    final espera = DateTime.now().difference(_desde);
+    final necesitaFirma = (_error ?? '').contains('consentimiento');
     return Scaffold(
       appBar: AppBar(title: const Text('Sala de espera')),
       body: _cuerpo([
-        const _Cabecera(Icons.meeting_room_outlined, 'Sala de espera virtual', 'Comprobamos su cámara, micrófono y conexión antes de la teleconsulta.'),
-        _Tarjeta(child: Column(children: [
-          const SizedBox(height: 8),
-          if (_probando) const CircularProgressIndicator()
-          else Container(padding: const EdgeInsets.all(18), decoration: BoxDecoration(shape: BoxShape.circle,
-                color: _entrada != null ? AppColors.primaryLight : AppColors.errorContainer),
-              child: Icon(_entrada != null ? Icons.hourglass_top_rounded : Icons.error_outline, size: 40,
-                  color: _entrada != null ? AppColors.primary : AppColors.error)),
-          const SizedBox(height: 14),
-          Text(_estado, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 8),
+        const _Cabecera(Icons.meeting_room_outlined, 'Sala de espera virtual', 'Revisamos su cámara, micrófono e internet y le avisamos cuando el médico le haga pasar.'),
+        _Tarjeta(titulo: 'Revisión de su equipo', icono: Icons.fact_check_outlined, child: Column(children: [
+          for (final k in nombres.keys) _filaHistorial(iconos[k]!, nombres[k]!, '',
+              _probando ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                  : _prueba[k] == null ? const SizedBox() : _Chip(_prueba[k] == 'CORRECTO' ? 'Funciona' : _prueba[k] == 'ADVERTENCIA' ? 'Lento' : 'No funciona',
+                      ok: _prueba[k] == 'CORRECTO'),
+              detalle: !_probando && _prueba[k] != null && _prueba[k] != 'CORRECTO' ? ayuda[k] : null),
         ])),
-        if (res.isNotEmpty) _Tarjeta(titulo: 'Prueba de dispositivos', icono: Icons.fact_check_outlined, child: Column(children: [
-          for (final e in res.entries) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(children: [
-            Icon(iconos[e.key] ?? Icons.check_circle_outline, color: AppColors.primary), const SizedBox(width: 12),
-            Expanded(child: Text(nombres[e.key] ?? e.key.toString())),
-            _Chip(e.value.toString(), ok: const ['OK', 'CORRECTO'].contains(e.value.toString())),
-          ])),
-        ])),
-        if (_entrada != null)
-          Padding(padding: const EdgeInsets.only(top: 16), child: OutlinedButton.icon(
-            onPressed: () async { await _api.salirSala(_entrada!['id']); if (context.mounted) Navigator.pop(context); },
-            icon: const Icon(Icons.logout), label: const Text('Salir de la sala')))
-        else if (!_probando)
-          _boton('Reintentar', Icons.refresh, () { setState(() { _probando = true; _fallo = null; }); _probar(); }),
+        if (_admitido) ...[
+          const _Resultado(_Tono.exito, '¡El médico le hizo pasar!', 'Entre ahora a su teleconsulta. Busque un lugar tranquilo y con buena luz.'),
+          _boton('Entrar a la teleconsulta', Icons.video_call, () => Navigator.of(context).pushReplacementNamed('/teleconsultas')),
+        ] else if (_entrada != null) ...[
+          _Resultado(_Tono.info, 'Está en la sala de espera',
+              'Su equipo funciona bien. Espere aquí: esta pantalla cambiará sola cuando el médico le haga pasar.\n\nTiempo esperando: ${espera.inMinutes} min ${espera.inSeconds % 60} s',
+              extra: const LinearProgressIndicator()),
+          Padding(padding: const EdgeInsets.only(top: 16), child: OutlinedButton.icon(onPressed: _salir, icon: const Icon(Icons.logout), label: const Text('Salir de la sala'))),
+        ] else if (!_probando) ...[
+          _Resultado(_Tono.error, necesitaFirma ? 'Falta firmar el consentimiento' : 'No pudo entrar a la sala',
+              necesitaFirma ? 'Antes de la teleconsulta debe firmar el consentimiento informado. Es un paso de una sola vez.' : _error ?? ''),
+          if (necesitaFirma) _boton('Firmar consentimiento', Icons.draw_outlined, () async {
+            await Navigator.of(context).pushNamed('/consentimiento'); _probar();
+          }) else _boton('Volver a probar', Icons.refresh, _probar),
+        ],
       ]),
     );
   }
@@ -313,56 +467,88 @@ class IdentidadScreen extends StatefulWidget {
 }
 
 class _IdentidadState extends State<IdentidadScreen> {
-  List<double>? _doc;
-  String _msg = 'Paso 1: fotografíe el anverso de su carnet';
-
-  String? _carnet;
+  String? _carnet, _rutaCarnet;
+  bool _analizando = false;
+  Map<String, dynamic>? _res;
+  String? _aviso2;
 
   Future<void> _documento() async {
     final x = await _picker.pickImage(source: ImageSource.camera, maxWidth: 1280, imageQuality: 85);
     if (x == null) return;
-    _doc = await vectorFacial(x.path);
-    _carnet = _doc == null ? null : base64Encode(await File(x.path).readAsBytes());
-    setState(() => _msg = _doc == null ? 'No se detectó el rostro del documento' : 'Paso 2: tómese una selfie parpadeando');
+    setState(() { _analizando = true; _aviso2 = null; _res = null; });
+    final v = await vectorFacial(x.path);
+    setState(() {
+      _analizando = false;
+      if (v == null) { _carnet = null; _rutaCarnet = null; _aviso2 = 'No encontramos la cara en la foto del carnet. Ponga el carnet sobre una mesa, con buena luz y sin reflejos, y que la foto salga nítida.'; }
+      else { _rutaCarnet = x.path; }
+    });
+    if (v != null) _carnet = base64Encode(await File(x.path).readAsBytes());
   }
 
   Future<void> _selfie() async {
     final x = await _picker.pickImage(source: ImageSource.camera, preferredCameraDevice: CameraDevice.front, maxWidth: 1280, imageQuality: 85);
-    if (x == null || _doc == null) return;
+    if (x == null || _carnet == null) return;
+    setState(() { _analizando = true; _aviso2 = null; });
     final det = FaceDetector(options: FaceDetectorOptions(enableClassification: true));
     final caras = await det.processImage(InputImage.fromFilePath(x.path));
     await det.close();
-    final vivo = caras.length == 1 && ((caras.first.leftEyeOpenProbability ?? 1) < 0.4 || (caras.first.smilingProbability ?? 0) > 0.6);
-    if (!vivo) { setState(() => _msg = 'Prueba de vida no superada: parpadee o sonría'); return; }
-    if (_carnet == null) return;
-    setState(() => _msg = 'Comparando rostros con DeepFace…');
+    if (caras.length != 1) {
+      setState(() { _analizando = false; _aviso2 = caras.isEmpty ? 'No se ve su cara en la selfie. Mire a la cámara con buena luz.' : 'Aparece más de una persona. Tómese la selfie solo/a.'; });
+      return;
+    }
+    final c = caras.first;
+    final vivo = (c.smilingProbability ?? 0) > 0.6 || (c.leftEyeOpenProbability ?? 1) < 0.4 || (c.rightEyeOpenProbability ?? 1) < 0.4;
+    if (!vivo) {
+      setState(() { _analizando = false; _aviso2 = 'Para comprobar que es una persona real (y no una foto), sonría ampliamente o cierre un ojo al tomar la selfie.'; });
+      return;
+    }
     try {
-      final selfie = base64Encode(await File(x.path).readAsBytes());
-      final r = await _api.verificarIdentidadFotos(_carnet!, selfie);
-      setState(() => _msg = 'Estado: ${r['estado']} (similitud ${r['similitud']}, intento ${r['intentos']})');
-    } catch (e) { setState(() => _msg = e.toString()); }
+      final r = await _api.verificarIdentidadFotos(_carnet!, base64Encode(await File(x.path).readAsBytes()));
+      setState(() { _res = Map<String, dynamic>.from(r); _analizando = false; });
+    } catch (e) { setState(() { _analizando = false; _aviso2 = textoError(e); }); }
+  }
+
+  Widget _resultado() {
+    final r = _res!;
+    final pct = (((r['similitud'] as num?) ?? 0) * 100).round();
+    return switch (r['estado']) {
+      'VERIFICADO' => _Resultado(_Tono.exito, 'Identidad verificada', 'Su cara coincide con la del carnet (parecido $pct %). Ya puede usar las teleconsultas.'),
+      'EN_REVISION' => const _Resultado(_Tono.alerta, 'Lo revisará una persona',
+          'No logramos confirmar su identidad después de 3 intentos. Un funcionario del hospital revisará sus fotos y le avisará.'),
+      'RECHAZADO' => const _Resultado(_Tono.error, 'Verificación rechazada', 'Comuníquese con recepción del hospital.'),
+      _ => _Resultado(_Tono.error, 'Las caras no coinciden',
+          'La selfie no se parece lo suficiente a la foto del carnet (parecido $pct %). Intente de nuevo con más luz y mirando de frente. Intento ${r['intentos']} de 3.'),
+    };
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Verificar identidad')),
-    body: _cuerpo([
-      const _Cabecera(Icons.face_retouching_natural, 'Verificación de identidad', 'Compare la foto de su carnet con una selfie con prueba de vida.'),
-      _Tarjeta(titulo: 'Pasos', icono: Icons.checklist, child: Column(children: [
-        _paso(1, 'Fotografíe el anverso de su carnet', _doc != null),
-        _paso(2, 'Tómese una selfie parpadeando o sonriendo', false),
-      ])),
-      const SizedBox(height: 16), _mensaje(_msg),
-      _boton('Foto del carnet', Icons.badge_outlined, _documento),
-      _boton('Tomar selfie', Icons.face, _doc == null ? null : _selfie),
-    ]),
-  );
-
-  Widget _paso(int n, String t, bool hecho) => Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(children: [
-    CircleAvatar(radius: 14, backgroundColor: hecho ? AppColors.success : AppColors.primary,
-        child: hecho ? const Icon(Icons.check, size: 16, color: Colors.white) : Text('$n', style: const TextStyle(color: Colors.white, fontSize: 13))),
-    const SizedBox(width: 12), Expanded(child: Text(t)),
-  ]));
+  Widget build(BuildContext context) {
+    final verificado = _res?['estado'] == 'VERIFICADO';
+    return Scaffold(
+      appBar: AppBar(title: const Text('Verificar identidad')),
+      body: _cuerpo([
+        const _Cabecera(Icons.face_retouching_natural, 'Verificar identidad', 'Comprobamos que usted es el titular comparando su carnet con una selfie. Las fotos no se guardan.'),
+        _Tarjeta(titulo: 'Pasos', icono: Icons.checklist, child: Column(children: [
+          _paso(1, 'Foto de la parte delantera de su carnet', _carnet != null, activo: _carnet == null),
+          _paso(2, 'Selfie sonriendo ampliamente', verificado, activo: _carnet != null && !verificado),
+        ])),
+        if (_rutaCarnet != null) Padding(padding: const EdgeInsets.only(top: 12), child: Row(children: [
+          ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(File(_rutaCarnet!), width: 90, height: 60, fit: BoxFit.cover)),
+          const SizedBox(width: 12), const Expanded(child: Text('Carnet listo ✓', style: TextStyle(fontWeight: FontWeight.w600))),
+        ])),
+        if (_analizando) const _Resultado(_Tono.info, 'Revisando…', 'Estamos comparando las caras. Puede tardar unos segundos.', extra: LinearProgressIndicator()),
+        if (_aviso2 != null) _Resultado(_Tono.alerta, 'Repita la foto', _aviso2!),
+        if (_res != null) _resultado(),
+        if (!verificado && !_analizando) ...[
+          if (_carnet == null) _boton('Tomar foto del carnet', Icons.badge_outlined, _documento)
+          else ...[
+            _boton('Tomar selfie', Icons.face, _selfie),
+            Padding(padding: const EdgeInsets.only(top: 8), child: TextButton(onPressed: _documento, child: const Text('Repetir foto del carnet'))),
+          ],
+        ],
+      ]),
+    );
+  }
 }
 
 // ======================================================= CU42 Movilidad articular
@@ -379,6 +565,14 @@ double anguloEn(PoseLandmark a, PoseLandmark b, PoseLandmark c) {
   return g > 180 ? 360 - g : g;
 }
 
+const _nombresArt = {'HOMBRO': 'Hombro', 'CODO': 'Codo', 'RODILLA': 'Rodilla', 'CADERA': 'Cadera'};
+const _comoMoverse = {
+  'HOMBRO': 'De pie y de costado a la cámara, suba el brazo estirado desde el costado hasta arriba.',
+  'CODO': 'De costado a la cámara, doble el codo desde el brazo estirado hasta tocar su hombro.',
+  'RODILLA': 'Sentado y de costado a la cámara, estire la pierna y luego dóblela lo más que pueda.',
+  'CADERA': 'De pie y de costado a la cámara, suba la rodilla hacia el pecho.',
+};
+
 class MovilidadScreen extends StatefulWidget {
   const MovilidadScreen({super.key});
   @override
@@ -386,46 +580,109 @@ class MovilidadScreen extends StatefulWidget {
 }
 
 class _MovilidadState extends State<MovilidadScreen> {
-  String _art = 'HOMBRO';
-  String _msg = 'Grabe un video corto realizando el movimiento completo';
+  String _art = 'RODILLA';
+  final List<double> _angulos = [];
+  final List<String> _rutas = [];
+  Map<String, dynamic>? _res;
+  String? _aviso2;
+  List<dynamic> _hist = [];
+  bool _procesando = false;
 
-  Future<void> _medir() async {
-    final fotos = await _picker.pickMultiImage(limit: 12);
-    if (fotos.length < 5) { setState(() => _msg = 'Seleccione al menos 5 fotogramas del movimiento'); return; }
+  @override
+  void initState() { super.initState(); _cargar(); }
+  Future<void> _cargar() async { try { final h = await _api.misMovilidades(); if (mounted) setState(() => _hist = List.from(h).reversed.toList()); } catch (_) {} }
+
+  Future<void> _agregar(ImageSource origen) async {
+    final fotos = origen == ImageSource.camera
+        ? [if (await _picker.pickImage(source: ImageSource.camera, maxWidth: 1080) case final x?) x]
+        : await _picker.pickMultiImage(limit: 8, maxWidth: 1080);
+    if (fotos.isEmpty) return;
+    setState(() { _procesando = true; _aviso2 = null; _res = null; });
     final det = PoseDetector(options: PoseDetectorOptions());
-    final angulos = <double>[];
+    var malas = 0;
     for (final f in fotos) {
       final poses = await det.processImage(InputImage.fromFilePath(f.path));
-      if (poses.isEmpty) continue;
-      final l = poses.first.landmarks; final t = _articulaciones[_art]!;
-      if (t.every((k) => (l[k]?.likelihood ?? 0) > 0.5)) {
+      final t = _articulaciones[_art]!;
+      final l = poses.isEmpty ? null : poses.first.landmarks;
+      if (l != null && t.every((k) => (l[k]?.likelihood ?? 0) > 0.5)) {
         final g = anguloEn(l[t[0]]!, l[t[1]]!, l[t[2]]!);
-        angulos.add(_art == 'HOMBRO' || _art == 'CADERA' ? g : 180 - g);
-      }
+        _angulos.add(_art == 'HOMBRO' || _art == 'CADERA' ? g : 180 - g);
+        _rutas.add(f.path);
+      } else { malas++; }
     }
     await det.close();
+    setState(() {
+      _procesando = false;
+      if (malas > 0) _aviso2 = malas == 1 ? 'En 1 foto no se vio bien su ${_nombresArt[_art]!.toLowerCase()}. Tómela de nuevo, con todo el cuerpo y de costado.'
+          : 'En $malas fotos no se vio bien su ${_nombresArt[_art]!.toLowerCase()}. Tómelas de nuevo, con todo el cuerpo y de costado.';
+    });
+  }
+
+  Future<void> _medir() async {
     try {
-      final r = await _api.movilidad(_art, angulos);
-      setState(() => _msg = 'Ángulo máximo: ${r['angulo_max']}° (${r['porcentaje']}% del rango normal)');
-    } catch (e) { setState(() => _msg = e.toString()); }
+      final r = await _api.movilidad(_art, _angulos);
+      setState(() { _res = Map<String, dynamic>.from(r); _angulos.clear(); _rutas.clear(); });
+      _cargar();
+    } catch (e) { setState(() => _aviso2 = textoError(e)); }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Movilidad articular')),
-    body: _cuerpo([
-      const _Cabecera(Icons.accessibility_new, 'Movilidad articular', 'Mida el ángulo de su articulación con la cámara para su rehabilitación.'),
-      _Tarjeta(titulo: 'Articulación', icono: Icons.back_hand_outlined, child: Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final k in _articulaciones.keys) ChoiceChip(label: Text(k), selected: _art == k,
-            selectedColor: AppColors.primaryLight, onSelected: (_) => setState(() => _art = k)),
-      ])),
-      const SizedBox(height: 16), _mensaje(_msg),
-      _boton('Seleccionar fotogramas y medir', Icons.straighten, _medir),
-    ]),
-  );
+  Widget build(BuildContext context) {
+    final faltan = math.max(0, 5 - _angulos.length);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Movilidad articular')),
+      body: _cuerpo([
+        const _Cabecera(Icons.accessibility_new, 'Movilidad articular', 'Medimos cuánto se dobla su articulación usando fotos. Su médico verá cómo avanza su rehabilitación.'),
+        _Tarjeta(titulo: '1. ¿Qué articulación?', icono: Icons.back_hand_outlined, child: Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final k in _articulaciones.keys) ChoiceChip(label: Text(_nombresArt[k]!), selected: _art == k, selectedColor: AppColors.primaryLight,
+              onSelected: (_) => setState(() { _art = k; _angulos.clear(); _rutas.clear(); _res = null; _aviso2 = null; })),
+        ])),
+        _Tarjeta(titulo: '2. Tome 5 fotos del movimiento', icono: Icons.photo_camera_outlined, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(_comoMoverse[_art]!, style: const TextStyle(height: 1.4)),
+          const SizedBox(height: 6),
+          const Text('Pida a alguien que le tome una foto en cada posición: desde la inicial hasta la de máximo esfuerzo.',
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 13, height: 1.35)),
+          const SizedBox(height: 12),
+          LinearProgressIndicator(value: math.min(1, _angulos.length / 5), minHeight: 8, borderRadius: BorderRadius.circular(8)),
+          const SizedBox(height: 6),
+          Text(faltan == 0 ? '¡Listo! ${_angulos.length} fotos válidas' : '${_angulos.length} de 5 fotos · faltan $faltan',
+              style: const TextStyle(fontWeight: FontWeight.w600)),
+          if (_rutas.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: SizedBox(height: 64, child: ListView(scrollDirection: Axis.horizontal, children: [
+            for (final r in _rutas) Padding(padding: const EdgeInsets.only(right: 8),
+                child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(File(r), width: 64, height: 64, fit: BoxFit.cover))),
+          ]))),
+          if (_procesando) const Padding(padding: EdgeInsets.only(top: 12), child: Text('Revisando las fotos…', style: TextStyle(color: AppColors.primary))),
+          Row(children: [
+            Expanded(child: _boton('Tomar foto', Icons.photo_camera, _procesando ? null : () => _agregar(ImageSource.camera))),
+            const SizedBox(width: 10),
+            Expanded(child: Padding(padding: const EdgeInsets.only(top: 16), child: OutlinedButton.icon(
+                onPressed: _procesando ? null : () => _agregar(ImageSource.gallery), icon: const Icon(Icons.photo_library_outlined), label: const Text('Galería')))),
+          ]),
+        ])),
+        if (_aviso2 != null) _Resultado(_Tono.alerta, 'Revise las fotos', _aviso2!),
+        if (_angulos.length >= 5) _BotonCarga('Calcular movilidad', Icons.straighten, _medir, cargando: 'Calculando…'),
+        if (_res != null) _Resultado((_res!['porcentaje'] as num) >= 80 ? _Tono.exito : _Tono.alerta,
+            '${_nombresArt[_art]}: ${(_res!['angulo_max'] as num).round()}°',
+            'Llegó al ${_res!['porcentaje']} % del movimiento normal (${_res!['rango_normal']}°). '
+            '${(_res!['porcentaje'] as num) >= 80 ? 'Muy buen rango de movimiento.' : 'Todavía hay limitación; su médico verá este resultado y su evolución.'}',
+            extra: LinearProgressIndicator(value: math.min(1, (_res!['porcentaje'] as num) / 100), minHeight: 10, borderRadius: BorderRadius.circular(8))),
+        _Tarjeta(titulo: 'Mis mediciones', icono: Icons.timeline, child: Column(children: [
+          for (final m in _hist) _filaHistorial(Icons.accessibility_new, '${_nombresArt[m['articulacion']] ?? m['articulacion']}: ${(m['angulo_max'] as num).round()}°',
+              fechaCorta(m['medido_en']), null),
+          if (_hist.isEmpty) _vacio('Aún no tiene mediciones.'),
+        ])),
+      ]),
+    );
+  }
 }
 
 // ======================================================= CU43 Consulta asíncrona
+const _prioridades = {
+  'ALTA': ('Urgente', 'El médico le responderá en pocas horas. Si empeora, acuda a emergencias.'),
+  'MEDIA': ('Prioridad media', 'El médico le responderá durante el día.'),
+  'BAJA': ('Sin urgencia', 'El médico le responderá en las próximas 48 horas.'),
+};
+
 class ConsultaAsincronaScreen extends StatefulWidget {
   const ConsultaAsincronaScreen({super.key});
   @override
@@ -434,60 +691,73 @@ class ConsultaAsincronaScreen extends StatefulWidget {
 
 class _AsincronaState extends State<ConsultaAsincronaScreen> {
   final _desc = TextEditingController();
-  final List<String> _fotos = [];
+  final List<(String, String)> _fotos = [];
   List<dynamic> _mias = [];
+  Map<String, dynamic>? _enviada;
 
   @override
-  void initState() { super.initState(); _cargar(); }
-  Future<void> _cargar() async { try { final r = await _api.misAsincronas(); setState(() => _mias = r); } catch (_) {} }
+  void initState() { super.initState(); _desc.addListener(() => setState(() {})); _cargar(); }
+  Future<void> _cargar() async { try { final r = await _api.misAsincronas(); if (mounted) setState(() => _mias = List.from(r).reversed.toList()); } catch (_) {} }
 
-  Future<void> _foto() async {
-    final x = await _picker.pickImage(source: ImageSource.camera, maxWidth: 1024, imageQuality: 70);
+  Future<void> _foto(ImageSource origen) async {
+    final x = await _picker.pickImage(source: origen, maxWidth: 1024, imageQuality: 70);
     if (x == null) return;
     final b = base64Encode(await File(x.path).readAsBytes());
-    setState(() => _fotos.add(b));
+    setState(() => _fotos.add((x.path, b)));
   }
 
   Future<void> _enviar() async {
     try {
-      final r = await _api.crearAsincrona(_desc.text, _fotos);
-      if (mounted) _aviso(context, 'Enviada con prioridad ${r['prioridad']}: respuesta en máx. ${r['plazo_horas']} h');
-      _desc.clear(); _fotos.clear(); _cargar();
-    } catch (e) { if (mounted) _aviso(context, e); }
+      final r = await _api.crearAsincrona(_desc.text.trim(), [for (final f in _fotos) f.$2]);
+      setState(() { _enviada = Map<String, dynamic>.from(r); _desc.clear(); _fotos.clear(); });
+      FocusManager.instance.primaryFocus?.unfocus();
+      _cargar();
+    } catch (e) { if (mounted) _aviso(context, textoError(e)); }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Consulta asíncrona')),
-    body: _cuerpo([
-      const _Cabecera(Icons.forum_outlined, 'Consulta asíncrona', 'Envíe fotos y una descripción; la IA prioriza su caso para el médico.'),
-      _Tarjeta(titulo: 'Nueva consulta', icono: Icons.edit_note, child: Column(children: [
-        TextField(controller: _desc, maxLines: 4, decoration: const InputDecoration(labelText: 'Describa su problema')),
-        const SizedBox(height: 12),
-        Row(children: [
-          const Icon(Icons.photo_library_outlined, color: AppColors.textSecondary), const SizedBox(width: 8),
-          Text('${_fotos.length}/5 fotos adjuntas', style: const TextStyle(color: AppColors.textSecondary)),
-          const Spacer(),
-          IconButton.filledTonal(onPressed: _fotos.length < 5 ? _foto : null, icon: const Icon(Icons.add_a_photo_outlined)),
-        ]),
-        _boton('Enviar consulta', Icons.send, _enviar),
-      ])),
-      _Tarjeta(titulo: 'Mis consultas', icono: Icons.inbox_outlined, child: Column(children: [
-        for (final c in _mias) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: AppColors.primaryLight, borderRadius: BorderRadius.circular(12)),
-              child: const Icon(Icons.medical_services_outlined, color: AppColors.primary, size: 20)),
-          const SizedBox(width: 12),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(c['descripcion'], maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
-            const SizedBox(height: 4),
-            Text(c['respuesta'] ?? 'Esperando respuesta del médico', style: const TextStyle(color: AppColors.textSecondary, fontSize: 13)),
-          ])),
-          _Chip('${c['prioridad']}', ok: c['respuesta'] != null),
+  Widget build(BuildContext context) {
+    final largo = _desc.text.trim().length;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Consulta asíncrona')),
+      body: _cuerpo([
+        const _Cabecera(Icons.forum_outlined, 'Consulta sin videollamada', 'Cuente su problema y envíe fotos. El médico le responde por escrito; la IA ayuda a atender primero los casos urgentes.'),
+        if (_enviada != null) _Resultado(_Tono.exito, 'Consulta enviada',
+            '${_prioridades[_enviada!['prioridad']]?.$1 ?? _enviada!['prioridad']}: ${_prioridades[_enviada!['prioridad']]?.$2 ?? ''}\n\nVerá la respuesta abajo, en "Mis consultas".'),
+        _Tarjeta(titulo: 'Nueva consulta', icono: Icons.edit_note, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          TextField(controller: _desc, maxLines: 4, textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(labelText: '¿Qué le pasa? ¿Desde cuándo?', hintText: 'Ej.: Tengo una mancha en el brazo hace 2 semanas que creció y pica',
+                  helperText: largo < 10 ? 'Escriba al menos 10 letras (${10 - largo} más)' : 'Bien ✓', alignLabelWithHint: true)),
+          const SizedBox(height: 14),
+          const Text('Fotos (opcional, hasta 5)', style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (var i = 0; i < _fotos.length; i++) Stack(children: [
+              ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.file(File(_fotos[i].$1), width: 76, height: 76, fit: BoxFit.cover)),
+              Positioned(right: 2, top: 2, child: GestureDetector(onTap: () => setState(() => _fotos.removeAt(i)),
+                  child: const CircleAvatar(radius: 12, backgroundColor: Colors.black54, child: Icon(Icons.close, size: 15, color: Colors.white)))),
+            ]),
+            if (_fotos.length < 5) ...[
+              _botonFoto(Icons.photo_camera_outlined, 'Cámara', () => _foto(ImageSource.camera)),
+              _botonFoto(Icons.photo_library_outlined, 'Galería', () => _foto(ImageSource.gallery)),
+            ],
+          ]),
+          _BotonCarga('Enviar consulta', Icons.send, largo >= 10 ? _enviar : null),
         ])),
-        if (_mias.isEmpty) const Text('Aún no envió consultas', style: TextStyle(color: AppColors.textMuted)),
-      ])),
-    ]),
-  );
+        _Tarjeta(titulo: 'Mis consultas', icono: Icons.inbox_outlined, child: Column(children: [
+          for (final c in _mias) _filaHistorial(c['respuesta'] != null ? Icons.mark_chat_read_outlined : Icons.hourglass_top,
+              c['descripcion'], '', _Chip(c['respuesta'] != null ? 'Respondida' : 'En espera', ok: c['respuesta'] != null),
+              detalle: c['respuesta'] != null ? 'Médico: ${c['respuesta']}' : '${_prioridades[c['prioridad']]?.$1 ?? ''} · esperando respuesta del médico'),
+          if (_mias.isEmpty) _vacio('Aún no envió consultas.'),
+        ])),
+      ]),
+    );
+  }
+
+  Widget _botonFoto(IconData i, String t, VoidCallback f) => InkWell(onTap: f, borderRadius: BorderRadius.circular(12), child: Container(
+    width: 76, height: 76, decoration: BoxDecoration(color: AppColors.primaryLight, borderRadius: BorderRadius.circular(12)),
+    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(i, color: AppColors.primary), Text(t, style: const TextStyle(fontSize: 12, color: AppColors.primary))]),
+  ));
 }
 
 // ======================================================= CU44 Análisis de tos
@@ -502,86 +772,215 @@ class TosScreen extends StatefulWidget {
   State<TosScreen> createState() => _TosState();
 }
 
-class _TosState extends State<TosScreen> {
-  final _rec = AudioRecorder();
-  bool _grabando = false;
-  String _msg = 'Toque grabar y tosa 2 o 3 veces (5 segundos)';
+enum _FaseTos { inicio, preparando, grabando, analizando, listo }
 
-  Future<void> _grabar() async {
-    if (!await _rec.hasPermission()) return;
-    final ruta = '${(await getTemporaryDirectory()).path}/tos.wav';
-    await _rec.start(const RecordConfig(encoder: AudioEncoder.wav, sampleRate: 16000, numChannels: 1), path: ruta);
-    setState(() => _grabando = true);
-    await Future.delayed(const Duration(seconds: 5));
+const _explicacionTos = {
+  'SECA': ('Tos seca', 'Es una tos sin flema, que suele sentirse como picazón o irritación en la garganta. Es común en alergias, al inicio de un resfrío o por irritación.'),
+  'PRODUCTIVA': ('Tos con flema', 'Es una tos que mueve o expulsa mucosidad (flema). Es común en resfríos avanzados, bronquitis u otras infecciones respiratorias.'),
+};
+
+class _TosState extends State<TosScreen> {
+  static const _duracion = 5;
+  final _rec = AudioRecorder();
+  _FaseTos _fase = _FaseTos.inicio;
+  int _cuenta = 0;
+  Timer? _reloj;
+  String? _ruta;
+  Map<String, dynamic>? _res;
+  String? _error;
+  List<dynamic> _hist = [];
+
+  @override
+  void initState() { super.initState(); _cargar(); }
+  @override
+  void dispose() { _reloj?.cancel(); _rec.dispose(); super.dispose(); }
+  Future<void> _cargar() async { try { final h = await _api.misTos(); if (mounted) setState(() => _hist = h); } catch (_) {} }
+
+  Future<void> _empezar() async {
+    if (!await _rec.hasPermission()) {
+      setState(() { _error = 'Necesitamos permiso para usar el micrófono. Actívelo en Ajustes > Telemedicina > Micrófono.'; _fase = _FaseTos.listo; });
+      return;
+    }
+    setState(() { _fase = _FaseTos.preparando; _cuenta = 3; _res = null; _error = null; });
+    _reloj = Timer.periodic(const Duration(seconds: 1), (t) async {
+      if (_cuenta > 1) { setState(() => _cuenta--); return; }
+      t.cancel();
+      _ruta = '${(await getTemporaryDirectory()).path}/tos.wav';
+      await _rec.start(const RecordConfig(encoder: AudioEncoder.wav, sampleRate: 16000, numChannels: 1), path: _ruta!);
+      setState(() { _fase = _FaseTos.grabando; _cuenta = _duracion; });
+      _reloj = Timer.periodic(const Duration(seconds: 1), (t2) {
+        if (_cuenta > 1) { setState(() => _cuenta--); } else { t2.cancel(); _terminar(); }
+      });
+    });
+  }
+
+  Future<void> _cancelar() async {
+    _reloj?.cancel();
+    if (await _rec.isRecording()) await _rec.stop();
+    setState(() => _fase = _FaseTos.inicio);
+  }
+
+  Future<void> _terminar() async {
+    _reloj?.cancel();
+    if (_fase != _FaseTos.grabando) return;
     await _rec.stop();
-    setState(() { _grabando = false; _msg = 'Analizando…'; });
+    setState(() => _fase = _FaseTos.analizando);
     try {
-      final r = await _api.analizarTos(16000, pcm16(await File(ruta).readAsBytes()));
-      setState(() => _msg = r['clase'] == 'SIN_TOS' ? r['mensaje']
-          : 'Tos ${r['clase'].toString().toLowerCase()} (${((r['confianza'] as num) * 100).round()}%), ${r['episodios']} episodios.\n${r['aviso']}');
-    } catch (e) { setState(() => _msg = e.toString()); }
+      final r = await _api.analizarTos(16000, pcm16(await File(_ruta!).readAsBytes()));
+      setState(() { _res = Map<String, dynamic>.from(r); _fase = _FaseTos.listo; });
+      _cargar();
+    } catch (e) { setState(() { _error = textoError(e); _fase = _FaseTos.listo; }); }
+  }
+
+  Widget _circulo() {
+    final (color, fondo, icono, grande, chico) = switch (_fase) {
+      _FaseTos.preparando => (AppColors.primary, AppColors.primaryLight, null, '$_cuenta', 'Prepárese…'),
+      _FaseTos.grabando => (AppColors.error, AppColors.errorContainer, null, '$_cuenta', '¡Tosa ahora!'),
+      _FaseTos.analizando => (AppColors.primary, AppColors.primaryLight, Icons.graphic_eq, '', 'Analizando…'),
+      _ => (AppColors.primary, AppColors.primaryLight, Icons.mic_none, '', ''),
+    };
+    final progreso = _fase == _FaseTos.grabando ? 1 - (_cuenta - 1) / _duracion : null;
+    return SizedBox(width: 170, height: 170, child: Stack(alignment: Alignment.center, children: [
+      Container(width: 150, height: 150, decoration: BoxDecoration(shape: BoxShape.circle, color: fondo)),
+      if (_fase == _FaseTos.grabando || _fase == _FaseTos.analizando)
+        SizedBox(width: 170, height: 170, child: CircularProgressIndicator(value: progreso, strokeWidth: 8, color: color, backgroundColor: color.withValues(alpha: 0.15))),
+      Column(mainAxisSize: MainAxisSize.min, children: [
+        if (icono != null) Icon(icono, size: 60, color: color) else Text(grande, style: TextStyle(fontSize: 56, fontWeight: FontWeight.w800, color: color)),
+        if (chico.isNotEmpty) Text(chico, style: TextStyle(fontWeight: FontWeight.w700, color: color)),
+      ]),
+    ]));
+  }
+
+  Widget _resultado() {
+    if (_error != null) return _Resultado(_Tono.error, 'No se pudo analizar', _error!);
+    final r = _res!;
+    if (r['clase'] == 'SIN_TOS') {
+      return const _Resultado(_Tono.alerta, 'No escuchamos tos',
+          'Acerque el teléfono a unos 20 cm de su boca, en un lugar sin ruido, y tosa fuerte 2 o 3 veces mientras el círculo está en rojo.');
+    }
+    final (titulo, texto) = _explicacionTos[r['clase']] ?? ('Tos ${r['clase']}', '');
+    final pct = (((r['confianza'] as num?) ?? 0) * 100).round();
+    final seguridad = pct >= 80 ? 'alta' : pct >= 60 ? 'media' : 'baja';
+    return _Resultado(_Tono.info, titulo, texto, extra: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('• Escuchamos ${r['episodios']} ${r['episodios'] == 1 ? 'tos' : 'toses'} en la grabación.', style: const TextStyle(height: 1.5)),
+      Text('• Seguridad de la IA: $seguridad ($pct %).', style: const TextStyle(height: 1.5)),
+      const Text('• Su médico puede ver este resultado en su historial.', style: TextStyle(height: 1.5)),
+      const SizedBox(height: 8),
+      const Text('Esto es solo una orientación, no un diagnóstico. Si tiene fiebre alta, falta de aire o tos con sangre, consulte de inmediato.',
+          style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
+    ]));
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Análisis de tos')),
-    body: _cuerpo([
-      const _Cabecera(Icons.graphic_eq, 'Análisis de la tos', 'Grabe su tos y la IA la clasifica como orientación para su médico.'),
-      _Tarjeta(child: Column(children: [
-        const SizedBox(height: 8),
-        Container(width: 120, height: 120, decoration: BoxDecoration(shape: BoxShape.circle,
-            color: _grabando ? AppColors.errorContainer : AppColors.primaryLight),
-          child: Icon(_grabando ? Icons.mic : Icons.mic_none, size: 56, color: _grabando ? AppColors.error : AppColors.primary)),
-        const SizedBox(height: 16),
-        Text(_msg, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, height: 1.4)),
-        _boton(_grabando ? 'Grabando…' : 'Grabar 5 segundos', Icons.fiber_manual_record, _grabando ? null : _grabar),
-      ])),
-      const SizedBox(height: 16),
-      _mensaje('El resultado es orientativo y no reemplaza la evaluación de su médico.'),
-    ]),
-  );
+  Widget build(BuildContext context) {
+    final ocupado = _fase == _FaseTos.preparando || _fase == _FaseTos.grabando || _fase == _FaseTos.analizando;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Análisis de tos')),
+      body: _cuerpo([
+        const _Cabecera(Icons.graphic_eq, 'Análisis de la tos', 'Grabe su tos y la inteligencia artificial le dirá si es seca o con flema, como orientación para su médico.'),
+        _Tarjeta(child: Column(children: [
+          if (_fase == _FaseTos.inicio || _fase == _FaseTos.listo) ...[
+            _paso(1, 'Busque un lugar sin ruido', false),
+            _paso(2, 'Toque "Empezar": habrá una cuenta 3, 2, 1', false),
+            _paso(3, 'Cuando el círculo se ponga rojo, tosa 2 o 3 veces', false),
+            _paso(4, 'La grabación se detiene sola a los $_duracion segundos', false),
+            const SizedBox(height: 12),
+          ],
+          Center(child: _circulo()),
+          const SizedBox(height: 12),
+          if (_fase == _FaseTos.grabando) ...[
+            const Text('Grabando… tosa 2 o 3 veces', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            const Text('No necesita mantener presionado nada.', style: TextStyle(color: AppColors.textSecondary)),
+            Padding(padding: const EdgeInsets.only(top: 12), child: OutlinedButton.icon(onPressed: _terminar, icon: const Icon(Icons.stop_circle_outlined), label: const Text('Ya tosí, terminar'))),
+          ],
+          if (_fase == _FaseTos.preparando)
+            TextButton(onPressed: _cancelar, child: const Text('Cancelar')),
+          if (!ocupado) _boton(_fase == _FaseTos.listo ? 'Grabar otra vez' : 'Empezar', Icons.mic, _empezar),
+        ])),
+        if (_fase == _FaseTos.listo) _resultado(),
+        _Tarjeta(titulo: 'Mis grabaciones anteriores', icono: Icons.history, child: Column(children: [
+          for (final h in _hist) _filaHistorial(Icons.graphic_eq, _explicacionTos[h['clase']]?.$1 ?? '${h['clase']}', fechaCorta(h['creado_en']),
+              null, detalle: '${h['episodios']} ${h['episodios'] == 1 ? 'tos' : 'toses'} · seguridad ${(((h['confianza'] as num?) ?? 0) * 100).round()} %'),
+          if (_hist.isEmpty) _vacio('Aún no grabó su tos.'),
+        ])),
+      ]),
+    );
+  }
 }
 
 // ======================================================= CU45 Verificación de toma
-class TomaMedicamentoScreen extends StatelessWidget {
+class TomaMedicamentoScreen extends StatefulWidget {
   final String medicamento;
   final int? idTratamiento;
   const TomaMedicamentoScreen({super.key, required this.medicamento, this.idTratamiento});
+  @override
+  State<TomaMedicamentoScreen> createState() => _TomaState();
+}
 
-  Future<void> _verificar(BuildContext context) async {
+class _TomaState extends State<TomaMedicamentoScreen> {
+  Map<String, dynamic>? _res;
+  String? _rutaFoto;
+
+  Future<void> _verificar() async {
     final x = await _picker.pickImage(source: ImageSource.camera, maxWidth: 800, imageQuality: 85);
     if (x == null) return;
-    final foto = base64Encode(await File(x.path).readAsBytes());
+    setState(() { _rutaFoto = x.path; _res = null; });
     try {
-      final r = await _api.registrarTomaFoto({'medicamento_esperado': medicamento, 'id_tratamiento': idTratamiento, 'foto': foto});
-      if (context.mounted) _aviso(context, '${r['mensaje']}');
-    } catch (e) { if (context.mounted) _aviso(context, e); }
+      final r = await _api.registrarTomaFoto({'medicamento_esperado': widget.medicamento, 'id_tratamiento': widget.idTratamiento,
+        'foto': base64Encode(await File(x.path).readAsBytes())});
+      setState(() => _res = Map<String, dynamic>.from(r));
+    } catch (e) { if (mounted) _aviso(context, textoError(e)); }
   }
 
-  Future<void> _enviar(BuildContext context, Map<String, dynamic> extra) async {
+  Future<void> _manual() async {
+    final si = await _confirmar(context, '¿Registrar sin foto?', '¿Confirma que ya tomó ${widget.medicamento}?', si: 'Sí, ya la tomé');
+    if (!si) return;
     try {
-      final r = await _api.registrarToma({'medicamento_esperado': medicamento, 'id_tratamiento': idTratamiento, ...extra});
-      if (context.mounted) _aviso(context, r['mensaje']);
-    } catch (e) { if (context.mounted) _aviso(context, e); }
+      final r = await _api.registrarToma({'medicamento_esperado': widget.medicamento, 'id_tratamiento': widget.idTratamiento, 'manual': true});
+      setState(() => _res = Map<String, dynamic>.from(r));
+    } catch (e) { if (mounted) _aviso(context, textoError(e)); }
+  }
+
+  Widget _resultado() {
+    final r = _res!;
+    final det = r['detectado']?.toString();
+    final pct = (((r['confianza'] as num?) ?? 0) * 100).round();
+    return switch (r['tipo']) {
+      'ALERTA' => _Resultado(_Tono.error, '¡Cuidado! No parece ser su medicamento',
+          'En la foto reconocimos ${det ?? 'otra pastilla'}${det != null ? ' ($pct %)' : ''}, pero su tratamiento indica ${widget.medicamento}. '
+          'No la tome todavía: revise la caja o consulte a su médico. Avisamos a su médico de esta alerta.'),
+      'MANUAL' => const _Resultado(_Tono.exito, 'Toma registrada', 'Anotamos su dosis de hoy. La próxima vez puede usar la cámara para mayor seguridad.'),
+      'VERIFICADA' => _Resultado(_Tono.exito, 'Toma registrada', 'Reconocimos ${det ?? widget.medicamento}${det != null ? ' ($pct %)' : ''}: es el medicamento correcto. Su dosis quedó registrada.'),
+      _ => _Resultado(_Tono.alerta, 'No pudimos reconocer la pastilla',
+          'Tome la foto de cerca, con la pastilla sobre una superficie lisa y con buena luz. También puede registrar la toma manualmente.'),
+    };
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Confirmar toma')),
-    body: _cuerpo([
-      const _Cabecera(Icons.medication_outlined, 'Verificar toma', 'Muestre la pastilla a la cámara para registrar su dosis.'),
-      _Tarjeta(titulo: 'Dosis pendiente', icono: Icons.schedule, child: Row(children: [
-        Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: AppColors.primaryLight, borderRadius: BorderRadius.circular(14)),
-            child: const Icon(Icons.medication, color: AppColors.primary)),
-        const SizedBox(width: 14),
-        Expanded(child: Text(medicamento, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
-        const _Chip('Pendiente', ok: false),
-      ])),
-      _boton('Mostrar pastilla a la cámara', Icons.camera_alt_outlined, () => _verificar(context)),
-      Padding(padding: const EdgeInsets.only(top: 12), child: OutlinedButton.icon(
-          onPressed: () => _enviar(context, {'manual': true}), icon: const Icon(Icons.edit_outlined), label: const Text('Registrar manualmente'))),
-    ]),
-  );
+  Widget build(BuildContext context) {
+    final registrada = _res != null && (_res!['tipo'] == 'VERIFICADA' || _res!['tipo'] == 'MANUAL');
+    return Scaffold(
+      appBar: AppBar(title: const Text('Confirmar toma')),
+      body: _cuerpo([
+        const _Cabecera(Icons.medication_outlined, 'Verificar toma', 'Tome una foto de la pastilla antes de tomarla: comprobamos que sea la correcta y registramos su dosis.'),
+        _Tarjeta(titulo: 'Su dosis', icono: Icons.schedule, child: Row(children: [
+          Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: AppColors.primaryLight, borderRadius: BorderRadius.circular(14)),
+              child: const Icon(Icons.medication, color: AppColors.primary)),
+          const SizedBox(width: 14),
+          Expanded(child: Text(widget.medicamento, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+          _Chip(registrada ? 'Tomada' : 'Pendiente', ok: registrada),
+        ])),
+        if (_rutaFoto != null) Padding(padding: const EdgeInsets.only(top: 16), child: ClipRRect(borderRadius: BorderRadius.circular(16),
+            child: Image.file(File(_rutaFoto!), height: 180, width: double.infinity, fit: BoxFit.cover))),
+        if (_res != null) _resultado(),
+        if (!registrada) ...[
+          _BotonCarga('Tomar foto de la pastilla', Icons.camera_alt_outlined, _verificar, cargando: 'Reconociendo la pastilla…'),
+          Padding(padding: const EdgeInsets.only(top: 12), child: SizedBox(width: double.infinity, child: OutlinedButton.icon(
+              onPressed: _manual, icon: const Icon(Icons.edit_outlined), label: const Text('Ya la tomé, registrar sin foto')))),
+        ] else _boton('Volver', Icons.arrow_back, () => Navigator.pop(context)),
+      ]),
+    );
+  }
 }
 
 /// Reconocedor que gana el toque al instante para que la lista no se desplace al firmar.

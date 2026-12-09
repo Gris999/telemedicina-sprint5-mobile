@@ -13,6 +13,9 @@ class Sprint5Api {
   Future<dynamic> revocar(int id, String motivo) => _c.post('$_b/consentimientos/$id/revocar', body: {'motivo': motivo});
 
   Future<dynamic> ingresarSala(Map<String, dynamic> prueba) => _c.post('$_b/sala-espera/ingresar', body: prueba);
+  Future<dynamic> estadoSala(int id) => _c.get('$_b/sala-espera/$id/estado');
+  Future<dynamic> misMovilidades() => _c.get('$_b/exploracion/movilidad/0');
+  Future<dynamic> misTos() => _c.get('$_b/analisis-tos/mios');
   Future<dynamic> salirSala(int id) => _c.post('$_b/sala-espera/$id/salir', body: {});
 
   Future<dynamic> verificarIdentidad(List<double> doc, List<double> selfie) => _c.post('$_b/identidad/verificar',
