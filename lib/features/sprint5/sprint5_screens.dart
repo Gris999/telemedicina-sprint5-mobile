@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -157,9 +158,14 @@ class _ConsentimientoState extends State<ConsentimientoScreen> {
           CheckboxListTile(contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading,
               value: _leido, onChanged: (v) => setState(() => _leido = v ?? false), title: const Text('He leído y acepto el consentimiento')),
           Container(height: 160, decoration: BoxDecoration(color: AppColors.surfaceVariant, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.outline)),
-            child: GestureDetector(
-              onPanUpdate: (d) => setState(() => _trazo.add(d.localPosition)),
-              onPanEnd: (_) => _trazo.add(null),
+            child: RawGestureDetector(
+              gestures: {
+                _FirmaGesto: GestureRecognizerFactoryWithHandlers<_FirmaGesto>(() => _FirmaGesto(), (g) {
+                  g.onStart = (d) => setState(() => _trazo.add(d.localPosition));
+                  g.onUpdate = (d) => setState(() => _trazo.add(d.localPosition));
+                  g.onEnd = (_) => _trazo.add(null);
+                }),
+              },
               child: CustomPaint(painter: _FirmaPainter(_trazo), size: Size.infinite))),
           Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: () => setState(_trazo.clear), icon: const Icon(Icons.refresh), label: const Text('Borrar'))),
           _boton('Firmar con biometría', Icons.fingerprint, _leido && _trazo.length > 10 ? _firmar : null),
@@ -576,4 +582,10 @@ class TomaMedicamentoScreen extends StatelessWidget {
           onPressed: () => _enviar(context, {'manual': true}), icon: const Icon(Icons.edit_outlined), label: const Text('Registrar manualmente'))),
     ]),
   );
+}
+
+/// Reconocedor que gana el toque al instante para que la lista no se desplace al firmar.
+class _FirmaGesto extends PanGestureRecognizer {
+  @override
+  void addAllowedPointer(PointerDownEvent event) { super.addAllowedPointer(event); resolve(GestureDisposition.accepted); }
 }
