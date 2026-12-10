@@ -23,6 +23,19 @@ import 'sprint5_api.dart';
 final _api = Sprint5Api();
 final _picker = ImagePicker();
 
+/// Abre la cámara o la galería; si el teléfono lo impide (permiso negado, sin cámara) avisa en vez de no hacer nada.
+Future<XFile?> _abrirCamara(BuildContext context, ImageSource origen, {CameraDevice camara = CameraDevice.rear, double maxWidth = 1280, int calidad = 85}) async {
+  try {
+    return await _picker.pickImage(source: origen, preferredCameraDevice: camara, maxWidth: maxWidth, imageQuality: calidad);
+  } catch (e) {
+    if (context.mounted) {
+      _aviso(context, 'No se pudo abrir la ${origen == ImageSource.camera ? 'cámara' : 'galería'}. '
+          'Revise en Ajustes del teléfono que la app tenga permiso de cámara y fotos.');
+    }
+    return null;
+  }
+}
+
 void _aviso(BuildContext c, Object m) => ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(m.toString().replaceFirst('Exception: ', ''))));
 
 // ======================================================= Componentes visuales comunes
@@ -545,10 +558,12 @@ class _IdentidadState extends State<IdentidadScreen> {
   String? _aviso2;
 
   Future<void> _documento() async {
-    final x = await _picker.pickImage(source: ImageSource.camera, maxWidth: 1280, imageQuality: 85);
+    final x = await _abrirCamara(context, ImageSource.camera);
     if (x == null) return;
     setState(() { _analizando = true; _aviso2 = null; _res = null; });
-    final v = await vectorFacial(x.path);
+    List<double>? v;
+    try { v = await vectorFacial(x.path); } catch (e) { debugPrint('FaceDetector: $e'); }
+    if (!mounted) return;
     setState(() {
       _analizando = false;
       if (v == null) { _carnet = null; _rutaCarnet = null; _aviso2 = 'No encontramos la cara en la foto del carnet. Ponga el carnet sobre una mesa, con buena luz y sin reflejos, y que la foto salga nítida.'; }
@@ -558,12 +573,19 @@ class _IdentidadState extends State<IdentidadScreen> {
   }
 
   Future<void> _selfie() async {
-    final x = await _picker.pickImage(source: ImageSource.camera, preferredCameraDevice: CameraDevice.front, maxWidth: 1280, imageQuality: 85);
+    final x = await _abrirCamara(context, ImageSource.camera, camara: CameraDevice.front);
     if (x == null || _carnet == null) return;
     setState(() { _analizando = true; _aviso2 = null; });
     final det = FaceDetector(options: FaceDetectorOptions(enableClassification: true));
-    final caras = await det.processImage(InputImage.fromFilePath(x.path));
-    await det.close();
+    List<Face> caras;
+    try {
+      caras = await det.processImage(InputImage.fromFilePath(x.path));
+    } catch (e) {
+      setState(() { _analizando = false; _aviso2 = 'Este teléfono no pudo analizar la selfie. Intente otra vez con buena luz.'; });
+      return;
+    } finally {
+      try { await det.close(); } catch (_) {}
+    }
     if (caras.length != 1) {
       setState(() { _analizando = false; _aviso2 = caras.isEmpty ? 'No se ve su cara en la selfie. Mire a la cámara con buena luz.' : 'Aparece más de una persona. Tómese la selfie solo/a.'; });
       return;
@@ -835,7 +857,7 @@ class _AsincronaState extends State<ConsultaAsincronaScreen> {
   Future<void> _cargar() async { try { final r = await _api.misAsincronas(); if (mounted) setState(() => _mias = List.from(r).reversed.toList()); } catch (_) {} }
 
   Future<void> _foto(ImageSource origen) async {
-    final x = await _picker.pickImage(source: origen, maxWidth: 1024, imageQuality: 70);
+    final x = await _abrirCamara(context, origen, maxWidth: 1024, calidad: 70);
     if (x == null) return;
     final b = base64Encode(await File(x.path).readAsBytes());
     setState(() => _fotos.add((x.path, b)));
@@ -942,7 +964,13 @@ class _TosState extends State<TosScreen> {
       if (_cuenta > 1) { setState(() => _cuenta--); return; }
       t.cancel();
       _ruta = '${(await getTemporaryDirectory()).path}/tos.wav';
-      await _rec.start(const RecordConfig(encoder: AudioEncoder.wav, sampleRate: 16000, numChannels: 1), path: _ruta!);
+      try {
+        await _rec.start(const RecordConfig(encoder: AudioEncoder.wav, sampleRate: 16000, numChannels: 1), path: _ruta!);
+      } catch (e) {
+        if (mounted) setState(() { _error = 'No se pudo usar el micrófono de este teléfono. Cierre otras apps que lo usen e intente de nuevo.'; _fase = _FaseTos.listo; });
+        return;
+      }
+      if (!mounted) return;
       setState(() { _fase = _FaseTos.grabando; _cuenta = _duracion; });
       _reloj = Timer.periodic(const Duration(seconds: 1), (t2) {
         if (_cuenta > 1) { setState(() => _cuenta--); } else { t2.cancel(); _terminar(); }
@@ -1073,16 +1101,18 @@ class TomaMedicamentoScreen extends StatefulWidget {
 class _TomaState extends State<TomaMedicamentoScreen> {
   Map<String, dynamic>? _res;
   String? _rutaFoto;
+  bool _enviando = false;
 
   Future<void> _verificar() async {
-    final x = await _picker.pickImage(source: ImageSource.camera, maxWidth: 800, imageQuality: 85);
+    final x = await _abrirCamara(context, ImageSource.camera, maxWidth: 800);
     if (x == null) return;
-    setState(() { _rutaFoto = x.path; _res = null; });
+    setState(() { _rutaFoto = x.path; _res = null; _enviando = true; });
     try {
       final r = await _api.registrarTomaFoto({'medicamento_esperado': widget.medicamento, 'id_tratamiento': widget.idTratamiento,
         'foto': base64Encode(await File(x.path).readAsBytes())});
       setState(() => _res = Map<String, dynamic>.from(r));
     } catch (e) { if (mounted) _aviso(context, textoError(e)); }
+    finally { if (mounted) setState(() => _enviando = false); }
   }
 
   Future<void> _manual() async {
@@ -1125,6 +1155,9 @@ class _TomaState extends State<TomaMedicamentoScreen> {
         ])),
         if (_rutaFoto != null) Padding(padding: const EdgeInsets.only(top: 16), child: ClipRRect(borderRadius: BorderRadius.circular(16),
             child: Image.file(File(_rutaFoto!), height: 180, width: double.infinity, fit: BoxFit.cover))),
+        if (_enviando) const Padding(padding: EdgeInsets.only(top: 12), child: Text(
+            'Reconociendo la pastilla… si es la primera vez del día puede tardar hasta 1 minuto.',
+            style: TextStyle(color: AppColors.primary))),
         if (_res != null) _resultado(),
         if (!registrada) ...[
           _BotonCarga('Tomar foto de la pastilla', Icons.camera_alt_outlined, _verificar, cargando: 'Reconociendo la pastilla…'),

@@ -73,6 +73,12 @@ class _MisCitasScreenState extends State<MisCitasScreen>
   }
 
   void _abrirSalaDeEspera(AppointmentModel cita) {
+    // Sala de espera del CU38: prueba cámara/micrófono/conexión y espera a que el médico lo admita
+    Navigator.of(context).pushNamed('/sala-espera', arguments: cita.idCita);
+  }
+
+  // ignore: unused_element
+  void _abrirSalaDeEsperaAnterior(AppointmentModel cita) {
     String? nombrePaciente;
     try {
       final user = Provider.of<AuthController>(context, listen: false).currentUser;
@@ -554,12 +560,6 @@ class _MisCitasScreenState extends State<MisCitasScreen>
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton.outlined(
-                    tooltip: 'Probar dispositivos (CU38)',
-                    onPressed: () => Navigator.of(context).pushNamed('/sala-espera', arguments: cita.idCita),
-                    icon: const Icon(Icons.settings_voice_outlined, size: 20),
                   ),
                   const SizedBox(width: 8),
                   Expanded(

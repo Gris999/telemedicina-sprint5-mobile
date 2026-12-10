@@ -43,6 +43,8 @@ class _TeleconsultasListScreenState extends State<TeleconsultasListScreen> {
       }
     } catch (_) {}
 
+    // Citas reales: sala de espera del CU38 (prueba de equipo + admisión del médico)
+    if (idCita > 100) { Navigator.of(context).pushNamed('/sala-espera', arguments: idCita); return; }
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => SalaEsperaScreen(
@@ -192,6 +194,8 @@ class _TeleconsultasListScreenState extends State<TeleconsultasListScreen> {
               ),
               const SizedBox(height: 12),
 
+              // Tarjetas de ejemplo: solo si el paciente no tiene teleconsultas reales
+              if (citasVirtuales.isEmpty) ...[
               // ========================================================
               // CONSULTA 1: Dra. Lucía Rojas (CAR-014 - Cardiología)
               // ========================================================
@@ -300,9 +304,10 @@ class _TeleconsultasListScreenState extends State<TeleconsultasListScreen> {
               ),
               const SizedBox(height: 14),
 
+              ],
               // Si existen citas adicionales cargadas desde la BD
               for (final cita in citasVirtuales)
-                if (cita.idCita != 14 && cita.idCita != 8 && cita.idCita != 3) ...[
+                ...[
                   _construirTarjetaTeleconsulta(
                     codigoFicha: 'FICHA CIT-${cita.idCita}',
                     estadoEtiqueta: cita.estado,
