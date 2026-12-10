@@ -346,6 +346,7 @@ class TelemedicinaApp extends StatelessWidget {
           '/movilidad': (context) => const PatientOnlyRoute(child: MovilidadScreen()),
           '/consulta-asincrona': (context) => const PatientOnlyRoute(child: ConsultaAsincronaScreen()),
           '/analisis-tos': (context) => const PatientOnlyRoute(child: TosScreen()),
+          '/sala-medico': (context) => const SalaMedicoScreen(),
           '/sala-espera': (context) => PatientOnlyRoute(child: SalaEsperaVirtualScreen(
               idCita: (ModalRoute.of(context)?.settings.arguments as int?) ?? 0)),
           '/toma-medicamento': (context) {

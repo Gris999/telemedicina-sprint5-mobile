@@ -240,6 +240,13 @@ class _ConsentimientoState extends State<ConsentimientoScreen> {
     try {
       final p = await _api.plantillaVigente(_tipo);
       final m = await _api.misConsentimientos();
+      if (m is List) {
+        m.sort((a, b) {
+          final va = a['estado'] == 'VIGENTE' ? 0 : 1, vb = b['estado'] == 'VIGENTE' ? 0 : 1;
+          if (va != vb) return va - vb;
+          return '${b['firmado_en'] ?? ''}'.compareTo('${a['firmado_en'] ?? ''}');
+        });
+      }
       if (mounted) setState(() { _plantilla = p; _mios = m; _cargando = false; });
     } catch (e) {
       if (mounted) setState(() { _error = textoError(e); _cargando = false; });
@@ -552,6 +559,14 @@ class IdentidadScreen extends StatefulWidget {
 }
 
 class _IdentidadState extends State<IdentidadScreen> {
+  String? _estadoPrevio;
+
+  @override
+  void initState() {
+    super.initState();
+    _api.miVerificacion().then((r) { if (mounted) setState(() => _estadoPrevio = r['estado']?.toString()); }).catchError((_) {});
+  }
+
   String? _carnet, _rutaCarnet;
   bool _analizando = false;
   Map<String, dynamic>? _res;
@@ -617,7 +632,7 @@ class _IdentidadState extends State<IdentidadScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final verificado = _res?['estado'] == 'VERIFICADO';
+    final verificado = _res?['estado'] == 'VERIFICADO' || (_res == null && _estadoPrevio == 'VERIFICADO');
     return Scaffold(
       appBar: AppBar(title: const Text('Verificar identidad')),
       body: _cuerpo([
@@ -630,6 +645,10 @@ class _IdentidadState extends State<IdentidadScreen> {
           ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(File(_rutaCarnet!), width: 90, height: 60, fit: BoxFit.cover)),
           const SizedBox(width: 12), const Expanded(child: Text('Carnet listo ✓', style: TextStyle(fontWeight: FontWeight.w600))),
         ])),
+        if (_res == null && _estadoPrevio == 'VERIFICADO')
+          const _Resultado(_Tono.exito, 'Identidad verificada', 'Ya comprobamos que usted es el titular. No necesita hacer nada más.'),
+        if (_res == null && _estadoPrevio == 'EN_REVISION')
+          const _Resultado(_Tono.info, 'En revisión', 'Recepción revisará sus fotos manualmente. Mientras tanto puede intentarlo de nuevo con mejor luz.'),
         if (_analizando) const _Resultado(_Tono.info, 'Revisando…', 'Estamos comparando las caras. Puede tardar unos segundos.', extra: LinearProgressIndicator()),
         if (_aviso2 != null) _Resultado(_Tono.alerta, 'Repita la foto', _aviso2!),
         if (_res != null) _resultado(),
@@ -1173,4 +1192,78 @@ class _TomaState extends State<TomaMedicamentoScreen> {
 class _FirmaGesto extends PanGestureRecognizer {
   @override
   void addAllowedPointer(PointerDownEvent event) { super.addAllowedPointer(event); resolve(GestureDisposition.accepted); }
+}
+
+
+// ============================================================ CU38 (médico): pacientes en la sala de espera
+class SalaMedicoScreen extends StatefulWidget {
+  const SalaMedicoScreen({super.key});
+  @override
+  State<SalaMedicoScreen> createState() => _SalaMedicoState();
+}
+
+class _SalaMedicoState extends State<SalaMedicoScreen> {
+  List _lista = [];
+  bool _cargando = true;
+  String? _error;
+  Timer? _t;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+    _t = Timer.periodic(const Duration(seconds: 6), (_) => _cargar());
+  }
+
+  @override
+  void dispose() { _t?.cancel(); super.dispose(); }
+
+  Future<void> _cargar() async {
+    try {
+      final r = await _api.salaMedico();
+      if (mounted) setState(() { _lista = r is List ? r : []; _cargando = false; _error = null; });
+    } catch (e) {
+      if (mounted) setState(() { _error = textoError(e); _cargando = false; });
+    }
+  }
+
+  Future<void> _admitir(Map e) async {
+    try {
+      await _api.admitirPaciente(e['id'] as int);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${e['paciente'] ?? 'El paciente'} ya puede entrar a la teleconsulta')));
+      _cargar();
+    } catch (err) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(textoError(err))));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final esperando = _lista.where((e) => (e['estado'] ?? 'EN_ESPERA') == 'EN_ESPERA').toList();
+    return Scaffold(
+      appBar: AppBar(title: const Text('Sala de espera')),
+      body: RefreshIndicator(onRefresh: _cargar, child: _cuerpo([
+        const _Cabecera(Icons.meeting_room_outlined, 'Pacientes esperando', 'Vea quién ya probó su cámara, micrófono e internet, y hágalo pasar a la teleconsulta.'),
+        if (_cargando) const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+        else if (_error != null) _Resultado(_Tono.error, 'No se pudo cargar la sala', _error!)
+        else if (esperando.isEmpty) const _Resultado(_Tono.info, 'Nadie esperando', 'Cuando un paciente entre a la sala aparecerá aquí. La lista se actualiza sola.')
+        else _Tarjeta(titulo: 'En espera (${esperando.length})', icono: Icons.people_alt_outlined, child: Column(children: [
+          for (final e in esperando) ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+            title: Text('${e['paciente'] ?? 'Paciente'}', style: const TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text('Cita ${e['hora'] ?? ''} · ${_equipo(e['resultado'])}'),
+            trailing: FilledButton(onPressed: () => _admitir(e), child: const Text('Hacer pasar')),
+          ),
+        ])),
+      ])),
+    );
+  }
+
+  String _equipo(dynamic r) {
+    if (r is! Map) return 'equipo sin revisar';
+    final malos = r.entries.where((x) => x.value != 'CORRECTO').map((x) => x.key).toList();
+    return malos.isEmpty ? 'equipo listo' : 'revisar: ${malos.join(', ')}';
+  }
 }

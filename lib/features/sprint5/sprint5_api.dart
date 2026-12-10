@@ -17,11 +17,14 @@ class Sprint5Api {
   Future<dynamic> estadoSala(int id) => _c.get('$_b/sala-espera/$id/estado');
   Future<dynamic> misMovilidades() => _c.get('$_b/exploracion/movilidad/0');
   Future<dynamic> misTos() => _c.get('$_b/analisis-tos/mios');
+  Future<dynamic> salaMedico() => _c.get('$_b/sala-espera');
+  Future<dynamic> admitirPaciente(int id) => _c.post('$_b/sala-espera/$id/admitir', body: {});
   Future<dynamic> salirSala(int id) => _c.post('$_b/sala-espera/$id/salir', body: {});
 
   Future<dynamic> verificarIdentidad(List<double> doc, List<double> selfie) => _c.post('$_b/identidad/verificar',
       body: {'vector_documento': doc, 'vector_selfie': selfie, 'prueba_vida_ok': true});
 
+  Future<dynamic> miVerificacion() => _c.get('$_b/identidad/mia');
   /// CU39: envía el carnet y la selfie (base64) para que DeepFace compare los rostros en el servidor.
   Future<dynamic> verificarIdentidadFotos(String carnet, String selfie) => _c.post('$_b/identidad/verificar-fotos',
       body: {'foto_documento': carnet, 'selfie': selfie, 'prueba_vida_ok': true});

@@ -355,6 +355,7 @@ class HomeScreen extends StatelessWidget {
                   color: const Color(0xFFE11D48),
                   onTap: () => Navigator.of(context).pushNamed('/mis-citas'),
                 ),
+                if (isPatient) ...[
                 _buildServiceCard(
                   icon: Icons.hourglass_top_rounded,
                   title: 'Mi Turno',
@@ -369,6 +370,7 @@ class HomeScreen extends StatelessWidget {
                   color: const Color(0xFF049CAB),
                   onTap: () => Navigator.of(context).pushNamed('/lista-espera'),
                 ),
+                ],
                 if (isPatient)
                   _buildServiceCard(
                     icon: Icons.person_outline_rounded,
@@ -385,6 +387,7 @@ class HomeScreen extends StatelessWidget {
                   color: const Color(0xFF0284C7),
                   onTap: () => Navigator.of(context).pushNamed('/doctors'),
                 ),
+                if (isPatient || (user?.rolNombre ?? '').toUpperCase().contains('MEDIC'))
                 _buildServiceCard(
                   icon: Icons.video_call_rounded,
                   title: 'Teleconsultas',

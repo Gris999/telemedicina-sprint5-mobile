@@ -45,7 +45,8 @@ class _TeleconsultasListScreenState extends State<TeleconsultasListScreen> {
     } catch (_) {}
 
     // Citas reales: sala de espera del CU38 (prueba de equipo + admisión del médico)
-    Navigator.of(context).pushNamed('/sala-espera', arguments: idCita); return;
+    final esPaciente = Provider.of<AuthController>(context, listen: false).isPatient;
+    Navigator.of(context).pushNamed(esPaciente ? '/sala-espera' : '/sala-medico', arguments: idCita); return;
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => SalaEsperaScreen(
@@ -215,7 +216,9 @@ class _TeleconsultasListScreenState extends State<TeleconsultasListScreen> {
                     estadoEtiqueta: _etiquetaEstado(cita.estado),
                     colorEstado: const Color(0xFF2563EB),
                     colorEstadoFondo: const Color(0xFFEFF6FF),
-                    medicoNombre: cita.medicoNombre.isNotEmpty ? cita.medicoNombre : 'Dr. Especialista',
+                    medicoNombre: !Provider.of<AuthController>(context, listen: false).isPatient && cita.pacienteNombre.isNotEmpty
+                        ? 'Paciente: ${cita.pacienteNombre}'
+                        : (cita.medicoNombre.isNotEmpty ? cita.medicoNombre : 'Dr. Especialista'),
                     especialidad: (cita.motivo ?? '').trim().isNotEmpty ? '${cita.especialidadNombre} · ${cita.motivo}' : '${cita.especialidadNombre} · Teleconsulta',
                     clinicaNombre: cita.clinica,
                     clinicaIniciales: cita.clinicaIniciales,
