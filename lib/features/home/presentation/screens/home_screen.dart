@@ -16,6 +16,9 @@ class HomeScreen extends StatelessWidget {
       backgroundColor: AppColors.background,
       appBar: AppBar(
         backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
+        titleTextStyle: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700),
+        iconTheme: const IconThemeData(color: Colors.white),
         elevation: 0,
         title: Row(
           children: [

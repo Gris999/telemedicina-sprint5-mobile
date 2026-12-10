@@ -23,7 +23,9 @@ class _TreatmentsListScreenState extends State<TreatmentsListScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final provider = context.read<TreatmentProvider>();
-      provider.loadTreatments(refresh: true);
+      provider.loadTreatments(refresh: true).then((_) {
+        if (mounted) setState(() {});
+      });
       provider.loadAvisos();
     });
   }
@@ -53,6 +55,9 @@ class _TreatmentsListScreenState extends State<TreatmentsListScreen> {
       appBar: AppBar(
         title: const Text('Mis Tratamientos'),
         backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
+        titleTextStyle: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700),
+        iconTheme: const IconThemeData(color: Colors.white),
         elevation: 0,
         actions: [
           // Botón de Avisos con badge de no leídos

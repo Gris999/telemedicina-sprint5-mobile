@@ -259,7 +259,15 @@ class TreatmentProvider extends ChangeNotifier {
     _currentClinicId = isAuthenticated ? clinicId : null;
     _wasAuthenticated = isAuthenticated;
     _safeNotify();
+    // Si la sesión cambió mientras una pantalla ya había pedido la lista (p. ej. llegó la clínica
+    // tras el login), se descartó esa respuesta: se vuelve a pedir para no quedar cargando para siempre.
+    if (sessionChanged && isAuthenticated && _listaSolicitada && !_disposed) {
+      Future.microtask(() => loadTreatments(refresh: true, estado: _estadoFilter));
+      Future.microtask(() => loadAvisos());
+    }
   }
+
+  bool _listaSolicitada = false;
 
   void _handleError(Object error) {
     if (error is UnauthorizedException) {
@@ -537,6 +545,7 @@ class TreatmentProvider extends ChangeNotifier {
 
   // ================= 1. LISTA DE TRATAMIENTOS =================
   Future<void> loadTreatments({bool refresh = false, String? estado}) async {
+    _listaSolicitada = true;
     final opGen = _sessionGeneration;
     final opUser = _currentUserId;
     final opClinic = _currentClinicId;
