@@ -220,7 +220,7 @@ class _ConsentimientoState extends State<ConsentimientoScreen> {
   String? _error;
 
   @override
-  void initState() { super.initState(); _cargar(); }
+  void initState() { super.initState(); _cargar(); _detectarMetodo(); }
 
   Future<void> _cargar() async {
     setState(() { _cargando = true; _error = null; });
@@ -243,14 +243,84 @@ class _ConsentimientoState extends State<ConsentimientoScreen> {
     return base64Encode(bytes!.buffer.asUint8List());
   }
 
-  Future<void> _firmar() async {
-    bool ok = false;
+  // Qué puede usar este teléfono para confirmar: rostro, huella, PIN/patrón o (si no tiene nada) la contraseña de la cuenta.
+  String _metodo = 'BUSCANDO';
+
+  Future<void> _detectarMetodo() async {
+    final auth = LocalAuthentication();
+    String m = 'CONTRASENA';
     try {
-      ok = await LocalAuthentication().authenticate(localizedReason: 'Confirme que es usted para firmar el consentimiento');
+      final tipos = await auth.getAvailableBiometrics();
+      if (tipos.contains(BiometricType.face)) {
+        m = 'ROSTRO';
+      } else if (tipos.contains(BiometricType.fingerprint)) {
+        m = 'HUELLA';
+      } else if (tipos.isNotEmpty) {
+        m = 'HUELLA_O_ROSTRO'; // Android suele informar solo "strong"/"weak"
+      } else if (await auth.isDeviceSupported()) {
+        m = 'PIN';
+      }
     } catch (_) {}
-    if (!ok) { if (mounted) _aviso(context, 'Para firmar debe confirmar con Face ID, huella o el código de su teléfono.'); return; }
+    if (mounted) setState(() => _metodo = m);
+  }
+
+  String get _textoMetodo => switch (_metodo) {
+        'ROSTRO' => Platform.isIOS ? 'Face ID' : 'reconocimiento facial',
+        'HUELLA' => Platform.isIOS ? 'Touch ID' : 'su huella digital',
+        'HUELLA_O_ROSTRO' => 'su huella o rostro',
+        'PIN' => 'el PIN o patrón de su teléfono',
+        'CONTRASENA' => 'la contraseña de su cuenta (su teléfono no tiene huella ni bloqueo)',
+        _ => 'la seguridad de su teléfono',
+      };
+
+  IconData get _iconoMetodo => switch (_metodo) {
+        'ROSTRO' => Icons.face_retouching_natural,
+        'HUELLA' || 'HUELLA_O_ROSTRO' => Icons.fingerprint,
+        'PIN' => Icons.pin_outlined,
+        _ => Icons.password,
+      };
+
+  Future<String?> _pedirContrasena() async {
+    final ctrl = TextEditingController();
+    return showDialog<String>(context: context, builder: (c) => AlertDialog(
+      title: const Text('Confirme que es usted'),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Su teléfono no tiene huella, rostro ni bloqueo de pantalla. Escriba la contraseña con la que inicia sesión.'),
+        const SizedBox(height: 12),
+        TextField(controller: ctrl, obscureText: true, autofocus: true, decoration: const InputDecoration(labelText: 'Contraseña', border: OutlineInputBorder())),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')),
+        FilledButton(onPressed: () => Navigator.pop(c, ctrl.text), child: const Text('Confirmar')),
+      ],
+    ));
+  }
+
+  Future<void> _firmar() async {
+    String? password;
+    if (_metodo == 'CONTRASENA') {
+      password = await _pedirContrasena();
+      if (password == null || password.isEmpty) return;
+    } else {
+      bool ok = false;
+      String? error;
+      try {
+        ok = await LocalAuthentication().authenticate(localizedReason: 'Confirme que es usted para firmar el consentimiento');
+      } catch (e) { error = '$e'; }
+      if (!ok) {
+        if (error != null && mounted) {
+          // el teléfono no pudo usar la biometría: se ofrece la contraseña en su lugar
+          setState(() => _metodo = 'CONTRASENA');
+          _aviso(context, 'No se pudo usar la seguridad del teléfono. Confirme con su contraseña.');
+        } else if (mounted) {
+          _aviso(context, 'Firma cancelada: debe confirmar con ${_textoMetodo.split(' (').first}.');
+        }
+        return;
+      }
+    }
     try {
-      await _api.firmar(_plantilla!['id'], await _firmaPng(), Platform.operatingSystem);
+      await _api.firmar(_plantilla!['id'], await _firmaPng(), '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+          metodo: _metodo, password: password);
       _trazo.clear(); _leido = false;
       await _cargar();
     } catch (e) { if (mounted) _aviso(context, textoError(e)); }
@@ -308,8 +378,8 @@ class _ConsentimientoState extends State<ConsentimientoScreen> {
               ])),
             Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: _trazo.isEmpty ? null : () => setState(_trazo.clear),
                 icon: const Icon(Icons.refresh), label: const Text('Borrar firma'))),
-            _paso(3, 'Confirme con Face ID o su huella', false, activo: _leido && _trazo.length > 10),
-            _BotonCarga('Firmar', Icons.fingerprint, _leido && _trazo.length > 10 ? _firmar : null, cargando: 'Firmando…'),
+            _paso(3, 'Confirme con $_textoMetodo', false, activo: _leido && _trazo.length > 10),
+            _BotonCarga('Firmar', _iconoMetodo, _leido && _trazo.length > 10 ? _firmar : null, cargando: 'Firmando…'),
           ])),
         ],
         _Tarjeta(titulo: 'Mis consentimientos', icono: Icons.history, child: Column(children: [
@@ -560,6 +630,12 @@ const _articulaciones = {
   'RODILLA': [PoseLandmarkType.rightHip, PoseLandmarkType.rightKnee, PoseLandmarkType.rightAnkle],
   'CADERA': [PoseLandmarkType.rightShoulder, PoseLandmarkType.rightHip, PoseLandmarkType.rightKnee],
 };
+const _articulacionesIzq = {
+  'HOMBRO': [PoseLandmarkType.leftHip, PoseLandmarkType.leftShoulder, PoseLandmarkType.leftElbow],
+  'CODO': [PoseLandmarkType.leftShoulder, PoseLandmarkType.leftElbow, PoseLandmarkType.leftWrist],
+  'RODILLA': [PoseLandmarkType.leftHip, PoseLandmarkType.leftKnee, PoseLandmarkType.leftAnkle],
+  'CADERA': [PoseLandmarkType.leftShoulder, PoseLandmarkType.leftHip, PoseLandmarkType.leftKnee],
+};
 
 double anguloEn(PoseLandmark a, PoseLandmark b, PoseLandmark c) {
   final v1 = math.atan2(a.y - b.y, a.x - b.x), v2 = math.atan2(c.y - b.y, c.x - b.x);
@@ -569,10 +645,16 @@ double anguloEn(PoseLandmark a, PoseLandmark b, PoseLandmark c) {
 
 const _nombresArt = {'HOMBRO': 'Hombro', 'CODO': 'Codo', 'RODILLA': 'Rodilla', 'CADERA': 'Cadera'};
 const _comoMoverse = {
-  'HOMBRO': 'De pie y de costado a la cámara, suba el brazo estirado desde el costado hasta arriba.',
-  'CODO': 'De costado a la cámara, doble el codo desde el brazo estirado hasta tocar su hombro.',
-  'RODILLA': 'Sentado y de costado a la cámara, estire la pierna y luego dóblela lo más que pueda.',
-  'CADERA': 'De pie y de costado a la cámara, suba la rodilla hacia el pecho.',
+  'HOMBRO': 'Suba el brazo estirado desde el costado del cuerpo hasta arriba de la cabeza.',
+  'CODO': 'Doble el codo desde el brazo estirado hasta acercar la mano a su hombro.',
+  'RODILLA': 'Sentado en una silla, estire la pierna y luego dóblela lo más que pueda.',
+  'CADERA': 'De pie, suba la rodilla hacia el pecho lo más que pueda.',
+};
+const _comoFotografiar = {
+  'HOMBRO': 'Cámara a 2–3 m, a la altura del pecho, viendo a la persona DE COSTADO. Debe verse de la cadera a la mano.',
+  'CODO': 'Cámara a 1,5–2 m, a la altura del codo, DE COSTADO. Debe verse del hombro a la muñeca.',
+  'RODILLA': 'Cámara a 2 m, a la altura de la rodilla, DE COSTADO. Debe verse de la cadera al tobillo.',
+  'CADERA': 'Cámara a 2–3 m, a la altura de la cadera, DE COSTADO. Debe verse del hombro a la rodilla.',
 };
 
 class MovilidadScreen extends StatefulWidget {
@@ -585,6 +667,7 @@ class _MovilidadState extends State<MovilidadScreen> {
   String _art = 'RODILLA';
   final List<double> _angulos = [];
   final List<String> _rutas = [];
+  final List<(String, String)> _rechazadas = []; // (ruta, motivo)
   Map<String, dynamic>? _res;
   String? _aviso2;
   List<dynamic> _hist = [];
@@ -595,38 +678,75 @@ class _MovilidadState extends State<MovilidadScreen> {
   Future<void> _cargar() async { try { final h = await _api.misMovilidades(); if (mounted) setState(() => _hist = List.from(h).reversed.toList()); } catch (_) {} }
 
   Future<void> _agregar(ImageSource origen) async {
-    final fotos = origen == ImageSource.camera
-        ? [if (await _picker.pickImage(source: ImageSource.camera, maxWidth: 1080) case final x?) x]
-        : await _picker.pickMultiImage(limit: 8, maxWidth: 1080);
+    List<XFile> fotos;
+    try {
+      fotos = origen == ImageSource.camera
+          ? [if (await _picker.pickImage(source: ImageSource.camera, maxWidth: 1080) case final x?) x]
+          : await _picker.pickMultiImage(limit: 8, maxWidth: 1080);
+    } catch (e) {
+      setState(() => _aviso2 = 'No se pudo abrir la ${origen == ImageSource.camera ? 'cámara' : 'galería'}. Revise los permisos de la app. ($e)');
+      return;
+    }
     if (fotos.isEmpty) return;
     setState(() { _procesando = true; _aviso2 = null; _res = null; });
     final det = PoseDetector(options: PoseDetectorOptions());
     var malas = 0;
+    var errores = 0;
     for (final f in fotos) {
-      final poses = await det.processImage(InputImage.fromFilePath(f.path));
-      final t = _articulaciones[_art]!;
+      List<Pose> poses;
+      try {
+        poses = await det.processImage(InputImage.fromFilePath(f.path));
+      } catch (e) {
+        errores++;
+        debugPrint('PoseDetector: $e');
+        continue;
+      }
       final l = poses.isEmpty ? null : poses.first.landmarks;
-      if (l != null && t.every((k) => (l[k]?.likelihood ?? 0) > 0.5)) {
+      if (l == null) { malas++; _rechazadas.add((f.path, 'No se ve a ninguna persona')); continue; }
+      // se usa el lado del cuerpo (derecho o izquierdo) que se vea mejor
+      double conf(List<PoseLandmarkType> t) => t.map((k) => l[k]?.likelihood ?? 0).reduce(math.min);
+      final der = _articulaciones[_art]!, izq = _articulacionesIzq[_art]!;
+      final t = conf(der) >= conf(izq) ? der : izq;
+      if (conf(t) > 0.35) {
         final g = anguloEn(l[t[0]]!, l[t[1]]!, l[t[2]]!);
         _angulos.add(_art == 'HOMBRO' || _art == 'CADERA' ? g : 180 - g);
         _rutas.add(f.path);
-      } else { malas++; }
+      } else { malas++; _rechazadas.add((f.path, 'No se ve completo: ${_comoFotografiar[_art]!.split('Debe verse ').last}')); }
     }
-    await det.close();
+    try { await det.close(); } catch (_) {}
+    if (!mounted) return;
     setState(() {
       _procesando = false;
-      if (malas > 0) _aviso2 = malas == 1 ? 'En 1 foto no se vio bien su ${_nombresArt[_art]!.toLowerCase()}. Tómela de nuevo, con todo el cuerpo y de costado.'
-          : 'En $malas fotos no se vio bien su ${_nombresArt[_art]!.toLowerCase()}. Tómelas de nuevo, con todo el cuerpo y de costado.';
+      if (errores > 0) { _aviso2 = 'No se pudieron analizar $errores foto(s) en este teléfono. Intente con otra foto.'; return; }
+      if (malas > 0) _aviso2 = '${malas == 1 ? '1 foto no sirvió' : '$malas fotos no sirvieron'} (marcadas con ✘): no cuentan para las 5. '
+          'Tome otra${malas == 1 ? '' : 's'} siguiendo "Cómo tomar la foto".';
     });
   }
 
   Future<void> _medir() async {
     try {
       final r = await _api.movilidad(_art, _angulos);
-      setState(() { _res = Map<String, dynamic>.from(r); _angulos.clear(); _rutas.clear(); });
+      setState(() { _res = Map<String, dynamic>.from(r); _angulos.clear(); _rutas.clear(); _rechazadas.clear(); });
       _cargar();
     } catch (e) { setState(() => _aviso2 = textoError(e)); }
   }
+
+  Widget _miniatura(String ruta, bool ok, String etiqueta, {String? motivo}) => Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: GestureDetector(
+          onTap: motivo == null ? null : () => _aviso(context, motivo),
+          child: Column(children: [
+            Stack(children: [
+              ClipRRect(borderRadius: BorderRadius.circular(10), child: Opacity(opacity: ok ? 1 : 0.5,
+                  child: Image.file(File(ruta), width: 64, height: 64, fit: BoxFit.cover))),
+              Positioned(right: 2, top: 2, child: CircleAvatar(radius: 11, backgroundColor: ok ? Colors.green : Colors.red,
+                  child: Icon(ok ? Icons.check : Icons.close, size: 14, color: Colors.white))),
+            ]),
+            const SizedBox(height: 4),
+            Text(etiqueta, style: TextStyle(fontSize: 12, color: ok ? AppColors.textPrimary : Colors.red)),
+          ]),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -637,21 +757,34 @@ class _MovilidadState extends State<MovilidadScreen> {
         const _Cabecera(Icons.accessibility_new, 'Movilidad articular', 'Medimos cuánto se dobla su articulación usando fotos. Su médico verá cómo avanza su rehabilitación.'),
         _Tarjeta(titulo: '1. ¿Qué articulación?', icono: Icons.back_hand_outlined, child: Wrap(spacing: 8, runSpacing: 8, children: [
           for (final k in _articulaciones.keys) ChoiceChip(label: Text(_nombresArt[k]!), selected: _art == k, selectedColor: AppColors.primaryLight,
-              onSelected: (_) => setState(() { _art = k; _angulos.clear(); _rutas.clear(); _res = null; _aviso2 = null; })),
+              onSelected: (_) => setState(() { _art = k; _angulos.clear(); _rutas.clear(); _rechazadas.clear(); _res = null; _aviso2 = null; })),
         ])),
         _Tarjeta(titulo: '2. Tome 5 fotos del movimiento', icono: Icons.photo_camera_outlined, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Qué movimiento hacer', style: TextStyle(fontWeight: FontWeight.w700)),
           Text(_comoMoverse[_art]!, style: const TextStyle(height: 1.4)),
-          const SizedBox(height: 6),
-          const Text('Pida a alguien que le tome una foto en cada posición: desde la inicial hasta la de máximo esfuerzo.',
+          const SizedBox(height: 10),
+          Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: AppColors.primaryLight, borderRadius: BorderRadius.circular(12)),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Icon(Icons.videocam_outlined, color: AppColors.primary),
+              const SizedBox(width: 10),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Cómo tomar la foto', style: TextStyle(fontWeight: FontWeight.w700)),
+                Text(_comoFotografiar[_art]!, style: const TextStyle(height: 1.4)),
+                const Text('Sirve el lado derecho o el izquierdo. Buena luz y ropa que deje ver la articulación.',
+                    style: TextStyle(color: AppColors.textSecondary, fontSize: 13, height: 1.35)),
+              ])),
+            ])),
+          const SizedBox(height: 8),
+          const Text('Pida a alguien que le tome 5 fotos, una en cada posición: desde la inicial hasta la de máximo esfuerzo.',
               style: TextStyle(color: AppColors.textSecondary, fontSize: 13, height: 1.35)),
           const SizedBox(height: 12),
           LinearProgressIndicator(value: math.min(1, _angulos.length / 5), minHeight: 8, borderRadius: BorderRadius.circular(8)),
           const SizedBox(height: 6),
-          Text(faltan == 0 ? '¡Listo! ${_angulos.length} fotos válidas' : '${_angulos.length} de 5 fotos · faltan $faltan',
+          Text(faltan == 0 ? '¡Listo! ${_angulos.length} fotos válidas' : '${_angulos.length} de 5 fotos válidas · faltan $faltan${_rechazadas.isEmpty ? '' : ' (${_rechazadas.length} no sirvieron)'}',
               style: const TextStyle(fontWeight: FontWeight.w600)),
-          if (_rutas.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: SizedBox(height: 64, child: ListView(scrollDirection: Axis.horizontal, children: [
-            for (final r in _rutas) Padding(padding: const EdgeInsets.only(right: 8),
-                child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(File(r), width: 64, height: 64, fit: BoxFit.cover))),
+          if (_rutas.isNotEmpty || _rechazadas.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: SizedBox(height: 92, child: ListView(scrollDirection: Axis.horizontal, children: [
+            for (var i = 0; i < _rutas.length; i++) _miniatura(_rutas[i], true, '${_angulos[i].round()}°'),
+            for (final r in _rechazadas) _miniatura(r.$1, false, 'No sirvió', motivo: r.$2),
           ]))),
           if (_procesando) const Padding(padding: EdgeInsets.only(top: 12), child: Text('Revisando las fotos…', style: TextStyle(color: AppColors.primary))),
           Row(children: [

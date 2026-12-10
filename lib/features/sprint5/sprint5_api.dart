@@ -7,8 +7,9 @@ class Sprint5Api {
   String get _b => '${ApiConfig.baseUrl}/api/v1';
 
   Future<dynamic> plantillaVigente([String tipo = 'TELECONSULTA']) => _c.get('$_b/consentimientos/plantilla-vigente?tipo=$tipo');
-  Future<dynamic> firmar(int idPlantilla, String firmaPng, String dispositivo) => _c.post('$_b/consentimientos',
-      body: {'id_plantilla': idPlantilla, 'firma_png': firmaPng, 'biometria_ok': true, 'dispositivo': dispositivo});
+  Future<dynamic> firmar(int idPlantilla, String firmaPng, String dispositivo, {required String metodo, String? password}) =>
+      _c.post('$_b/consentimientos', body: {'id_plantilla': idPlantilla, 'firma_png': firmaPng, 'biometria_ok': password == null,
+        'dispositivo': dispositivo, 'metodo': metodo, if (password != null) 'password': password});
   Future<dynamic> misConsentimientos() => _c.get('$_b/consentimientos/mios');
   Future<dynamic> revocar(int id, String motivo) => _c.post('$_b/consentimientos/$id/revocar', body: {'motivo': motivo});
 
