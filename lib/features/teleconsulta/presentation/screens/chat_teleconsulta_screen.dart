@@ -365,7 +365,7 @@ class _ChatTeleconsultaScreenState extends State<ChatTeleconsultaScreen> {
     final especialidadReal = vm?.cita?.especialidad ?? widget.especialidadNombre ?? 'Medicina General';
     final fechaReal = vm?.cita?.rangoFechas ?? widget.fechaCita ?? 'Hoy';
     final horaReal = vm?.cita?.horaTeleconsulta ?? widget.horaCita ?? '10:30 h';
-    final clinicaReal = vm?.nombreClinica ?? widget.clinicaNombre ?? 'Hospital San Juan de Dios';
+    final clinicaReal = vm?.nombreClinica ?? widget.clinicaNombre ?? 'Clínica';
 
     final mensajes = teleconsultaProvider.mensajes;
 

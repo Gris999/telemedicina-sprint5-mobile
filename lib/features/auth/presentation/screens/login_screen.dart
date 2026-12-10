@@ -243,7 +243,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   // Hospital Info Footnote
                   Center(
                     child: Text(
-                      'Atención médica digital 24/7 • San Juan de Dios',
+                      'Atención médica digital 24/7 • VitaRed',
                       style: AppTypography.bodySmall.copyWith(
                         color: AppColors.textMuted,
                         fontSize: 11,

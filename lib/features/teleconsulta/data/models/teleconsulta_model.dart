@@ -148,7 +148,7 @@ class TeleconsultaViewModel {
         .toList();
 
     return TeleconsultaViewModel(
-      nombreClinica: json['nombreClinica'] as String? ?? json['nombre_clinica'] as String? ?? 'Hospital San Juan de Dios',
+      nombreClinica: json['nombreClinica'] as String? ?? json['nombre_clinica'] as String? ?? 'Clínica',
       usuarioActivo: json['usuarioActivo'] as Map<String, dynamic>?,
       paciente: json['paciente'] != null
           ? PatientSummaryModel.fromJson(json['paciente'] as Map<String, dynamic>)

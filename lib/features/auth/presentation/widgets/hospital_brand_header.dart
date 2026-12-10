@@ -67,7 +67,7 @@ class HospitalBrandHeader extends StatelessWidget {
 
         // Hospital Brand Name
         Text(
-          'HOSPITAL SAN JUAN DE DIOS',
+          'VITARED',
           style: AppTypography.labelLarge.copyWith(
             color: AppColors.secondary,
             fontWeight: FontWeight.w700,

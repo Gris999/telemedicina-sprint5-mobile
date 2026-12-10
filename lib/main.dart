@@ -247,7 +247,7 @@ class TelemedicinaApp extends StatelessWidget {
         ),
       ],
       child: MaterialApp(
-        title: 'Hospital San Juan de Dios - Telemedicina',
+        title: 'VitaRed - Telemedicina',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,
         navigatorKey: prescriptionNavigatorKey,

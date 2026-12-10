@@ -119,7 +119,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                       ),
                       const SizedBox(height: 24),
                       Text(
-                        'SAN JUAN DE DIOS',
+                        'VITARED',
                         style: AppTypography.titleLarge.copyWith(
                           color: Colors.white,
                           fontWeight: FontWeight.w800,

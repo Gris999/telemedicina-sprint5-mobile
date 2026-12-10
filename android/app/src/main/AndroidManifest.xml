@@ -16,7 +16,7 @@
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <application
-        android:label="mobile_telemedicina"
+        android:label="VitaRed"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <meta-data

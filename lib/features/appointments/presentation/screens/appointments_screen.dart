@@ -145,7 +145,7 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
               style: AppTypography.titleMedium.copyWith(color: Colors.white, fontWeight: FontWeight.bold),
             ),
             Text(
-              'San Juan de Dios Telemedicina',
+              'VitaRed Telemedicina',
               style: AppTypography.bodySmall.copyWith(color: Colors.white70, fontSize: 11),
             ),
           ],

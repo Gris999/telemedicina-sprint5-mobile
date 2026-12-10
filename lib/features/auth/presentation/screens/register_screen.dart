@@ -101,7 +101,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ),
         content: SingleChildScrollView(
           child: Text(
-            'Bienvenido a la plataforma de Telemedicina del Hospital San Juan de Dios. Al registrarte y utilizar este servicio, aceptas la confidencialidad de tus datos médicos conforme a la normativa de salud y privacidad vigente. Toda la información proporcionada será resguardada bajo estrictos estándares de seguridad y utilizada únicamente para la gestión de tus consultas y atenciones médicas.',
+            'Bienvenido a la plataforma de Telemedicina VitaRed. Al registrarte y utilizar este servicio, aceptas la confidencialidad de tus datos médicos conforme a la normativa de salud y privacidad vigente. Toda la información proporcionada será resguardada bajo estrictos estándares de seguridad y utilizada únicamente para la gestión de tus consultas y atenciones médicas.',
             style: AppTypography.bodyMedium.copyWith(height: 1.4),
           ),
         ),

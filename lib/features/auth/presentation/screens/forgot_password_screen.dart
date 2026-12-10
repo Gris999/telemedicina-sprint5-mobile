@@ -159,7 +159,7 @@ const SizedBox(height: 24),
                   const SizedBox(height: 16),
                   Center(
                     child: Text(
-                      'Atención médica digital 24/7 • San Juan de Dios',
+                      'Atención médica digital 24/7 • VitaRed',
                       style: AppTypography.bodySmall.copyWith(
                         color: AppColors.textMuted,
                         fontSize: 11,
