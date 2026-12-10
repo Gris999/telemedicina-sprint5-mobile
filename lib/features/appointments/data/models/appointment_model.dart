@@ -9,6 +9,7 @@ class AppointmentModel {
   final String? motivo;
   final String estado;
   final String tipoConsulta;
+  final String clinicaNombre;
   final String? notas;
   final String pacienteNombre;
   final String pacienteCi;
@@ -29,6 +30,7 @@ class AppointmentModel {
     this.motivo,
     required this.estado,
     this.tipoConsulta = 'TELEMEDICINA',
+    this.clinicaNombre = '',
     this.notas,
     this.pacienteNombre = '',
     this.pacienteCi = '',
@@ -51,6 +53,7 @@ class AppointmentModel {
       motivo: json['motivo']?.toString(),
       estado: json['estado']?.toString().toUpperCase() ?? 'PENDIENTE',
       tipoConsulta: json['tipo_consulta']?.toString() ?? 'TELEMEDICINA',
+      clinicaNombre: json['clinica_nombre']?.toString() ?? '',
       notas: json['notas']?.toString(),
       pacienteNombre: json['paciente_nombre']?.toString() ?? 'Paciente',
       pacienteCi: json['paciente_ci']?.toString() ?? '',
@@ -118,3 +121,15 @@ class AppointmentModel {
   }
 }
 
+
+extension AppointmentClinica on AppointmentModel {
+  /// Nombre real de la clínica de la cita (viene del servidor).
+  String get clinica => clinicaNombre.trim().isNotEmpty ? clinicaNombre.trim() : 'Clínica';
+
+  /// Iniciales para el avatar: "Clínica Central San Juan de Dios" -> "CC".
+  String get clinicaIniciales {
+    const ignorar = {'de', 'del', 'la', 'las', 'los', 'y'};
+    final p = clinica.split(RegExp(r'\s+')).where((w) => w.isNotEmpty && !ignorar.contains(w.toLowerCase())).toList();
+    return p.take(2).map((w) => w[0].toUpperCase()).join();
+  }
+}

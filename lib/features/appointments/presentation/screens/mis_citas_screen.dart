@@ -95,8 +95,8 @@ class _MisCitasScreenState extends State<MisCitasScreen>
           codigoFicha: 'FICHA CIT-${cita.idCita}',
           medicoNombre: _limpiarTituloMedico(cita.medicoNombre),
           especialidad: '${cita.especialidadNombre} · Teleconsulta',
-          clinicaNombre: 'Hospital San Juan de Dios',
-          clinicaIniciales: 'SJ',
+          clinicaNombre: cita.clinica,
+          clinicaIniciales: cita.clinicaIniciales,
           horaTeleconsulta: cita.horaInicio.isNotEmpty ? cita.horaInicio : '10:30',
           posicionEnFila: 2,
           pacientesAntes: 1,
@@ -115,7 +115,7 @@ class _MisCitasScreenState extends State<MisCitasScreen>
       especialidadNombre: cita.especialidadNombre,
       fechaCita: cita.fechaCita,
       horaCita: cita.horaInicio,
-      clinicaNombre: 'Hospital San Juan de Dios',
+      clinicaNombre: cita.clinica,
     );
   }
 
@@ -480,7 +480,7 @@ class _MisCitasScreenState extends State<MisCitasScreen>
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        'Hospital San Juan de Dios',
+                        cita.clinica,
                         style: AppTypography.bodySmall.copyWith(
                           fontWeight: FontWeight.w600,
                           color: AppColors.textPrimary,

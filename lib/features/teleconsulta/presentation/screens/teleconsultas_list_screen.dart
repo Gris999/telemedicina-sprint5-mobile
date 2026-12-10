@@ -1,3 +1,4 @@
+import 'package:mobile_telemedicina/features/appointments/data/models/appointment_model.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -216,8 +217,8 @@ class _TeleconsultasListScreenState extends State<TeleconsultasListScreen> {
                     colorEstadoFondo: const Color(0xFFEFF6FF),
                     medicoNombre: cita.medicoNombre.isNotEmpty ? cita.medicoNombre : 'Dr. Especialista',
                     especialidad: (cita.motivo ?? '').trim().isNotEmpty ? '${cita.especialidadNombre} · ${cita.motivo}' : '${cita.especialidadNombre} · Teleconsulta',
-                    clinicaNombre: 'Hospital San Juan de Dios',
-                    clinicaIniciales: 'SJ',
+                    clinicaNombre: cita.clinica,
+                    clinicaIniciales: cita.clinicaIniciales,
                     horario: '${_fechaLegible(cita.fechaCita)} · ${cita.horaInicio.isNotEmpty ? '${cita.horaInicio} h' : 'hora por confirmar'}',
                     posicionEnFila: 1,
                     pacientesAntes: 0,
@@ -228,8 +229,8 @@ class _TeleconsultasListScreenState extends State<TeleconsultasListScreen> {
                         codigoFicha: 'FICHA CIT-${cita.idCita}',
                         medicoNombre: cita.medicoNombre.isNotEmpty ? cita.medicoNombre : 'Dr. Especialista',
                         especialidad: '${cita.especialidadNombre} · Teleconsulta',
-                        clinicaNombre: 'Hospital San Juan de Dios',
-                        clinicaIniciales: 'SJ',
+                        clinicaNombre: cita.clinica,
+                        clinicaIniciales: cita.clinicaIniciales,
                         horaTeleconsulta: cita.horaInicio.isNotEmpty ? cita.horaInicio : '11:00',
                         posicionEnFila: 1,
                         pacientesAntes: 0,
@@ -237,7 +238,7 @@ class _TeleconsultasListScreenState extends State<TeleconsultasListScreen> {
                       );
                     },
                     onChatear: () {
-                      _abrirChat(cita.idCita, cita.medicoNombre, cita.especialidadNombre, 'Hospital San Juan de Dios');
+                      _abrirChat(cita.idCita, cita.medicoNombre, cita.especialidadNombre, cita.clinica);
                     },
                   ),
                   const SizedBox(height: 14),
