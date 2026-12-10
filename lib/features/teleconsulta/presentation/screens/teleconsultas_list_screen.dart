@@ -44,7 +44,7 @@ class _TeleconsultasListScreenState extends State<TeleconsultasListScreen> {
     } catch (_) {}
 
     // Citas reales: sala de espera del CU38 (prueba de equipo + admisión del médico)
-    if (idCita > 100) { Navigator.of(context).pushNamed('/sala-espera', arguments: idCita); return; }
+    Navigator.of(context).pushNamed('/sala-espera', arguments: idCita); return;
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => SalaEsperaScreen(
@@ -82,8 +82,14 @@ class _TeleconsultasListScreenState extends State<TeleconsultasListScreen> {
     // Filtrar citas virtuales (Telemedicina)
     final citasVirtuales = todas.where((c) {
       final tipo = c.tipoConsulta.toUpperCase();
-      return tipo == 'TELEMEDICINA' || tipo == 'VIRTUAL' || tipo == 'TELECONSULTA';
-    }).toList();
+      final estado = c.estado.toUpperCase();
+      final f = DateTime.tryParse(c.fechaCita);
+      final hoy = DateTime.now();
+      final esProxima = f == null || !f.isBefore(DateTime(hoy.year, hoy.month, hoy.day));
+      return (tipo == 'TELEMEDICINA' || tipo == 'VIRTUAL' || tipo == 'TELECONSULTA') && esProxima &&
+          !const {'CANCELADA', 'COMPLETADA', 'ATENDIDA', 'NO_ASISTIO', 'AUSENTE'}.contains(estado);
+    }).toList()
+      ..sort((a, b) => '${a.fechaCita} ${a.horaInicio}'.compareTo('${b.fechaCita} ${b.horaInicio}'));
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FA),
@@ -194,130 +200,25 @@ class _TeleconsultasListScreenState extends State<TeleconsultasListScreen> {
               ),
               const SizedBox(height: 12),
 
-              // Tarjetas de ejemplo: solo si el paciente no tiene teleconsultas reales
-              if (citasVirtuales.isEmpty) ...[
-              // ========================================================
-              // CONSULTA 1: Dra. Lucía Rojas (CAR-014 - Cardiología)
-              // ========================================================
-              _construirTarjetaTeleconsulta(
-                codigoFicha: 'FICHA CAR-014',
-                estadoEtiqueta: 'En sala de espera',
-                colorEstado: const Color(0xFF10B981),
-                colorEstadoFondo: const Color(0xFFE6F4EA),
-                medicoNombre: 'Dra. Lucía Rojas',
-                especialidad: 'Cardiología · Control',
-                clinicaNombre: 'Clínica Norte',
-                clinicaIniciales: 'CN',
-                horario: '10:30 - 11:00',
-                posicionEnFila: 2,
-                pacientesAntes: 1,
-                tiempoEstimadoMin: 8,
-                onEntrar: () {
-                  _abrirSalaDeEspera(
-                    idCita: 14,
-                    codigoFicha: 'FICHA CAR-014',
-                    medicoNombre: 'Dra. Lucía Rojas',
-                    especialidad: 'Cardiología · Teleconsulta',
-                    clinicaNombre: 'Clinica Norte',
-                    clinicaIniciales: 'CN',
-                    horaTeleconsulta: '10:30',
-                    posicionEnFila: 2,
-                    pacientesAntes: 1,
-                    tiempoEstimadoMinutos: 8,
-                  );
-                },
-                onChatear: () {
-                  _abrirChat(14, 'Dra. Lucía Rojas', 'Cardiología', 'Clínica Norte');
-                },
-              ),
-              const SizedBox(height: 14),
-
-              // ========================================================
-              // CONSULTA 2: Dr. Martín Vaca (PED-008 - Pediatría)
-              // ========================================================
-              _construirTarjetaTeleconsulta(
-                codigoFicha: 'FICHA PED-008',
-                estadoEtiqueta: 'Tu turno',
-                colorEstado: const Color(0xFF0D9488),
-                colorEstadoFondo: const Color(0xFFCCFBF1),
-                medicoNombre: 'Dr. Martín Vaca',
-                especialidad: 'Pediatría · Control infantil',
-                clinicaNombre: 'Hospital San Juan de Dios',
-                clinicaIniciales: 'SJ',
-                horario: '17:00 - 17:30',
-                posicionEnFila: 1,
-                pacientesAntes: 0,
-                tiempoEstimadoMin: 4,
-                onEntrar: () {
-                  _abrirSalaDeEspera(
-                    idCita: 8,
-                    codigoFicha: 'FICHA PED-008',
-                    medicoNombre: 'Dr. Martín Vaca',
-                    especialidad: 'Pediatría · Teleconsulta',
-                    clinicaNombre: 'Hospital San Juan de Dios',
-                    clinicaIniciales: 'SJ',
-                    horaTeleconsulta: '17:00',
-                    posicionEnFila: 1,
-                    pacientesAntes: 0,
-                    tiempoEstimadoMinutos: 4,
-                  );
-                },
-                onChatear: () {
-                  _abrirChat(8, 'Dr. Martín Vaca', 'Pediatría', 'Hospital San Juan de Dios');
-                },
-              ),
-              const SizedBox(height: 14),
-
-              // ========================================================
-              // CONSULTA 3: Dr. Roberto Gómez Flores (MED-003 - Medicina)
-              // ========================================================
-              _construirTarjetaTeleconsulta(
-                codigoFicha: 'FICHA MED-003',
-                estadoEtiqueta: 'En fila virtual',
-                colorEstado: const Color(0xFF2563EB),
-                colorEstadoFondo: const Color(0xFFEFF6FF),
-                medicoNombre: 'Dr. Roberto Gómez Flores',
-                especialidad: 'Medicina General · Consulta',
-                clinicaNombre: 'Hospital San Juan de Dios',
-                clinicaIniciales: 'SJ',
-                horario: '09:00 - 09:30',
-                posicionEnFila: 3,
-                pacientesAntes: 2,
-                tiempoEstimadoMin: 15,
-                onEntrar: () {
-                  _abrirSalaDeEspera(
-                    idCita: 3,
-                    codigoFicha: 'FICHA MED-003',
-                    medicoNombre: 'Dr. Roberto Gómez Flores',
-                    especialidad: 'Medicina General · Teleconsulta',
-                    clinicaNombre: 'Hospital San Juan de Dios',
-                    clinicaIniciales: 'SJ',
-                    horaTeleconsulta: '09:00',
-                    posicionEnFila: 3,
-                    pacientesAntes: 2,
-                    tiempoEstimadoMinutos: 15,
-                  );
-                },
-                onChatear: () {
-                  _abrirChat(3, 'Dr. Roberto Gómez Flores', 'Medicina General', 'Hospital San Juan de Dios');
-                },
-              ),
-              const SizedBox(height: 14),
-
-              ],
+              if (appointmentProvider.isLoading && citasVirtuales.isEmpty)
+                const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
+              else if (appointmentProvider.errorMessage != null && citasVirtuales.isEmpty)
+                _mensajeVacio(Icons.wifi_off_rounded, 'No se pudieron cargar sus teleconsultas', 'Revise su internet y deslice hacia abajo para reintentar.')
+              else if (citasVirtuales.isEmpty)
+                _mensajeVacio(Icons.event_available_rounded, 'No tiene teleconsultas próximas', 'Cuando agende una cita virtual aparecerá aquí.'),
               // Si existen citas adicionales cargadas desde la BD
               for (final cita in citasVirtuales)
                 ...[
                   _construirTarjetaTeleconsulta(
                     codigoFicha: 'FICHA CIT-${cita.idCita}',
-                    estadoEtiqueta: cita.estado,
+                    estadoEtiqueta: _etiquetaEstado(cita.estado),
                     colorEstado: const Color(0xFF2563EB),
                     colorEstadoFondo: const Color(0xFFEFF6FF),
                     medicoNombre: cita.medicoNombre.isNotEmpty ? cita.medicoNombre : 'Dr. Especialista',
-                    especialidad: '${cita.especialidadNombre} · Teleconsulta',
+                    especialidad: (cita.motivo ?? '').trim().isNotEmpty ? '${cita.especialidadNombre} · ${cita.motivo}' : '${cita.especialidadNombre} · Teleconsulta',
                     clinicaNombre: 'Hospital San Juan de Dios',
                     clinicaIniciales: 'SJ',
-                    horario: cita.horaInicio.isNotEmpty ? '${cita.horaInicio} h' : 'Horario programado',
+                    horario: '${_fechaLegible(cita.fechaCita)} · ${cita.horaInicio.isNotEmpty ? '${cita.horaInicio} h' : 'hora por confirmar'}',
                     posicionEnFila: 1,
                     pacientesAntes: 0,
                     tiempoEstimadoMin: 5,
@@ -347,6 +248,37 @@ class _TeleconsultasListScreenState extends State<TeleconsultasListScreen> {
       ),
     );
   }
+
+  String _etiquetaEstado(String e) => const {
+        'CONFIRMADA': 'Confirmada', 'PENDIENTE': 'Pendiente', 'EN_SALA': 'En sala de espera',
+        'EN_ESPERA': 'En sala de espera', 'EN_CURSO': 'En consulta', 'REPROGRAMADA': 'Reprogramada',
+      }[e.toUpperCase()] ?? e;
+
+  String _fechaLegible(String fecha) {
+    final f = DateTime.tryParse(fecha);
+    if (f == null) return fecha;
+    final h = DateTime.now();
+    final dif = DateTime(f.year, f.month, f.day).difference(DateTime(h.year, h.month, h.day)).inDays;
+    if (dif == 0) return 'Hoy';
+    if (dif == 1) return 'Mañana';
+    const dias = ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'];
+    const meses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+    return '${dias[f.weekday - 1]} ${f.day} ${meses[f.month - 1]}';
+  }
+
+  Widget _mensajeVacio(IconData icono, String titulo, String detalle) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(28),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: const Color(0xFFE2E8F0))),
+        child: Column(children: [
+          Icon(icono, size: 44, color: const Color(0xFF94A3B8)),
+          const SizedBox(height: 12),
+          Text(titulo, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 6),
+          Text(detalle, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF64748B))),
+        ]),
+      );
 
   Widget _construirTarjetaTeleconsulta({
     required String codigoFicha,
